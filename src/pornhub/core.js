@@ -62,8 +62,12 @@ const LIST_CACHE_KEY = 'pornhub:list:v1:';
 const LIST_CACHE_TTL_SEC = 600; // ≤600s，只存条目快照
 /** 取到坏形态（`?h=` 型）后重取页面的间隔；上游 A/B 轮流下发，隔一次往往就换了形态。 */
 const VARIANT_RETRY_GAP_MS = 600;
-/** 首次取页之外最多再重取几次（实测 2–3 次内必中好形态）。 */
-const VARIANT_RETRY_MAX = 4;
+/**
+ * 首次取页之外最多再重取几次。坏形态（`hv-h` / `?h=`）实测占比 55–64%，每次取页
+ * 独立掷硬币，4 次重取在坏相位下仍有 ~8–10% 失败率；取 6 时 p(全坏) ≈ 0.62^7 ≈ 3.5%。
+ * 总耗时 ≈ 0.7s×7 + 600ms×6 ≈ 8.5s，仍在媒体清单声明的 15s 预算内。
+ */
+const VARIANT_RETRY_MAX = 6;
 
 /** 画质偏好：720 优先，其次 1080 / 480 / 240。 */
 const QUALITY_ORDER = [720, 1080, 480, 240];
@@ -520,7 +524,7 @@ export default hg => {
   /**
    * 按**播放变体形态**重取：上游每次请求随机下发好形态（ev-h/validfrom，可播）或
    * 坏形态（hv-h/?h=，恒 410），与 UA 无关，换 UA 无用。只拿到坏形态时同一 UA 重取
-   * 页面（间隔 600ms，最多 4 次），仍只有坏形态就报 CONTENT_LOCKED —— 绝不把坏形态
+   * 页面（间隔 600ms，最多 6 次），仍只有坏形态就报 CONTENT_LOCKED —— 绝不把坏形态
    * 地址当 streams 交给用户（那会让用户点了播不出来）。
    */
   async function resolvePlayback(params, ctx) {

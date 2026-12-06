@@ -334,7 +334,7 @@ test('④c 页面连续命中锁定码 ⇒ CONTENT_LOCKED（重取次数有上�
     () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
     isPluginError('CONTENT_LOCKED'),
   );
-  assert.equal(calls.length, 5, '首次 + 最多 4 次重取，不能无限打上游');
+  assert.equal(calls.length, 7, '首次 + 最多 6 次重取，不能无限打上游');
 
   const hg2 = makeHost().hg;
   const table = {
@@ -356,7 +356,7 @@ test('④c 页面连续命中锁定码 ⇒ CONTENT_LOCKED（重取次数有上�
   }
   const lockedError = module_.statusToError(hg2, 471);
   assert.match(lockedError.message, /播放地址已过期/);
-  console.log('PASS  锁定码 → CONTENT_LOCKED（映射表全覆盖）· 取页上限 5');
+  console.log('PASS  锁定码 → CONTENT_LOCKED（映射表全覆盖）· 取页上限 7');
 });
 
 test('④d 只下发坏形态（?h= 型）⇒ 重取页面，第三次撞到好形态即返回', async () => {
@@ -391,7 +391,7 @@ test('④e 连续只下发坏形态 ⇒ CONTENT_LOCKED，绝不把坏地址当 s
       return true;
     },
   );
-  assert.equal(calls.length, 5, '首次 + 最多 4 次重取后就该报错');
+  assert.equal(calls.length, 7, '首次 + 最多 6 次重取后就该报错');
   console.log('PASS  只有坏形态 → CONTENT_LOCKED（坏地址不外泄）');
 });
 
