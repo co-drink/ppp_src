@@ -18,6 +18,7 @@ jobs:
       - run: node --test tests/
       - run: node scripts/build.mjs --check
       - run: node scripts/validate-manifests.mjs
+      - run: npm run check:readme
 
   smoke:
     name: live smoke (optional)
