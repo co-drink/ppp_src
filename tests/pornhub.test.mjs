@@ -281,7 +281,7 @@ test('③b 详情：video_unavailable_country=true ⇒ CONTENT_LOCKED；false/�
   console.log('PASS  地区限制只认非空 true');
 });
 
-test('④ 播放：好形态（ev-h/validfrom）一次命中 → 4 条 HLS、首条 720P；地址不缓存', async () => {
+test('④ 播放：好形态（ev-h/validfrom）一次命中 → 按偏好给全可用档（fixture 4 档，上游随视频而变）、首条 720P；地址不缓存', async () => {
   const { hg, calls } = makeHost();
   const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
 
@@ -305,7 +305,7 @@ test('④ 播放：好形态（ev-h/validfrom）一次命中 → 4 条 HLS、首
     assert.match(stream.headers['User-Agent'], /Macintosh/, '分片必须带取地址时的 UA');
   }
   assert.equal(hg.storage._map.size, 0, '播放地址绝不允许进缓存');
-  console.log('PASS  好形态 4 档 HLS（720→1080→480→240）· 地址零缓存');
+  console.log('PASS  好形态档位按偏好排序（fixture 4 档：720→1080→480→240，上游随视频而变）· 地址零缓存');
 });
 
 test('④b 页面命中锁定码 410/470/471/474 ⇒ 同 UA 重取一次即成功', async () => {

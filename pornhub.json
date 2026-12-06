@@ -1,6 +1,6 @@
 {
   "name": "Pornhub PPP 源",
-  "description": "Pornhub 内容源（HPP 1.0，成人内容）：单列表 Asian（/video?c=1），游标分页；视频详情与单集播放，HLS 多档（720P/1080P/480P/240P，按上游可用档位给全）。播放地址带时效（validfrom/validto/hash 签名），由插件每次现取、绝不缓存；不提供搜索。",
+  "description": "Pornhub 内容源（HPP 1.0，成人内容）：单列表 Asian（/video?c=1），游标分页；视频详情与单集播放，HLS 多档（最多 4 档：720P/1080P/480P/240P，随视频而变，按上游可用档位给全）。播放地址带时效（validfrom/validto/hash 签名），由插件每次现取、绝不缓存；不提供搜索。",
   "meta": {
     "mature": true
   },

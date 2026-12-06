@@ -40,7 +40,7 @@ export const meta = {
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   },
   description:
-    'Pornhub Asian 单列表：分页浏览、视频详情、HLS 多档（720P/1080P/480P/240P）。播放地址带时效，由插件每次现取，不提供搜索。',
+    'Pornhub Asian 单列表：分页浏览、视频详情、HLS 多档（最多 4 档：720P/1080P/480P/240P，随视频而变，按可用档位给全）。播放地址带时效，由插件每次现取，不提供搜索。',
 };
 
 const BASE = 'https://www.pornhub.com';

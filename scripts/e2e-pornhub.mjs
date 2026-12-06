@@ -161,21 +161,25 @@ log('DETAIL', `elapsed=${detailElapsed}ms title=${JSON.stringify(detail.title)} 
   `durationSec=${detail.durationSec ?? '-'} episodes=${episodes.length} ` +
   `cover=${detail.cover ? new URL(detail.cover).protocol : '-'} episode=${episodes[0].id}`);
 
-// ── 6. playback（真实 view_video.php → flashvars → 好形态 4 档 HLS） ────────────
+// ── 6. playback（真实 view_video.php → flashvars → 好形态 HLS，最多 4 档） ─────
 // 上游每次请求 A/B 随机下发两种签名形态：ev-h 的 `?validfrom&validto&ipa&hdl&hash`
 // （可播，200）与 hv-h 的 `?h=&e=&f=1`（本机恒 410）。插件负责「只拿到坏形态时重取
 // 页面」，所以这里必须断言插件交出来的就是好形态，而不是像旧版那样在本脚本里撞运气重来。
+// 档位数量随视频而变（实测有的视频只给 720P/480P/240P，没有 1080P），所以断言的是不变式：
+// ≥1 档、全好形态、label 合法且无重复、按偏好排序、首条为可用档位里偏好最高的那个。
 assert.equal(episodes[0].durationSec > 0 || (detail.durationSec ?? 0) > 0, true, '详情必须带时长');
 const playbackStarted = Date.now();
 const playback = await rt.playback({ peerId: peer.id, itemId, episodeId: episodes[0].id });
 const playbackElapsed = Date.now() - playbackStarted;
-const stream = playback.streams[0];
+const streams = playback.streams;
+const stream = streams[0];
 const streamHeaders = { ...(stream.headers && typeof stream.headers === 'object' ? stream.headers : {}) };
 const streamUrl = new URL(stream.url);
 
-assert.equal(playback.streams.length, 4, `应给全 4 档，实际 ${playback.streams.length}`);
-assert.equal(stream.label, '720P', `首条应为 720P，实际 ${stream.label}`);
-for (const item of playback.streams) {
+/** 画质偏好顺序（与插件 QUALITY_ORDER 一致）；档位数量随视频而变，这里只断言不变式。 */
+const QUALITY_PREFERENCE = ['720P', '1080P', '480P', '240P'];
+assert.ok(streams.length >= 1, `至少要给 1 档，实际 ${streams.length}`);
+for (const item of streams) {
   assert.match(item.url, /^https:\/\//, '播放地址必须 https');
   assert.equal(item.format, 'hls');
   assert.equal(item.codec, 'h264');
@@ -183,9 +187,23 @@ for (const item of playback.streams) {
   assert.ok(host.startsWith('ev-h.'), `插件交出的必须是好形态（ev-h.*），实际 host=${host}`);
   assert.ok(item.url.includes('validfrom'), `好形态必须带 validfrom 签名，实际 ${item.url}`);
   assert.ok(!/[?&]h=/.test(item.url), `坏形态（?h= 型）地址绝不该出现，实际 ${item.url}`);
+  assert.ok(
+    QUALITY_PREFERENCE.includes(item.label),
+    `label 必须是 ${QUALITY_PREFERENCE.join('/')} 之一，实际 ${item.label}`,
+  );
 }
-log('PLAYBACK', `elapsed=${playbackElapsed}ms streams=${playback.streams.length} ` +
-  `labels=${playback.streams.map(s => s.label).join(',')} durationSec=${playback.durationSec ?? '-'} ` +
+const labels = streams.map(item => item.label);
+assert.equal(new Set(labels).size, labels.length, `档位不得重复，实际 ${labels.join(',')}`);
+const ranks = labels.map(label => QUALITY_PREFERENCE.indexOf(label));
+assert.deepEqual(
+  [...ranks].sort((a, b) => a - b),
+  ranks,
+  `档位应按偏好 720P→1080P→480P→240P 排序，实际 ${labels.join(',')}`,
+);
+const bestAvailable = QUALITY_PREFERENCE.find(label => labels.includes(label));
+assert.equal(streams[0].label, bestAvailable, `首条应为可用档位里偏好最高的 ${bestAvailable}，实际 ${streams[0].label}`);
+log('PLAYBACK', `elapsed=${playbackElapsed}ms streams=${streams.length} ` +
+  `档位=${labels.join(',')} (${labels.length} 档，上游随视频而变) durationSec=${playback.durationSec ?? '-'} ` +
   `host=${streamUrl.host} 参数=${[...streamUrl.searchParams.keys()].join('&')} ` +
   `validfrom=${streamUrl.searchParams.has('validfrom')}`);
 
