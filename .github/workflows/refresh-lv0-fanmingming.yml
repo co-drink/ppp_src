@@ -24,41 +24,41 @@ jobs:
         with:
           node-version: 18
           cache: npm
-          cache-dependency-path: l0/fanmingming/package-lock.json
+          cache-dependency-path: lv0/fanmingming/package-lock.json
 
       - name: Install devDependencies
         run: npm ci
-        working-directory: l0/fanmingming
+        working-directory: lv0/fanmingming
 
       - name: Test
         run: npm test
-        working-directory: l0/fanmingming
+        working-directory: lv0/fanmingming
 
       - name: Validate committed dist
         run: npm run validate
-        working-directory: l0/fanmingming
+        working-directory: lv0/fanmingming
 
       - name: Build (fetch upstream → compile → validate → write dist)
         run: npm run build
-        working-directory: l0/fanmingming
+        working-directory: lv0/fanmingming
 
       - name: Validate refreshed dist
         run: npm run validate
-        working-directory: l0/fanmingming
+        working-directory: lv0/fanmingming
 
       # 契约漂移告警：与 cloud-cottage/ppp 的 ppp-static.schema.json 对比。
       # 漂移 → 输出 GitHub ::warning:: 并让本步失败，但 continue-on-error 只告警不阻断刷新。
       - name: Schema drift check (warn only)
         run: node scripts/check-schema-drift.mjs
-        working-directory: l0/fanmingming
+        working-directory: lv0/fanmingming
         env:
           PPP_SCHEMA_UPSTREAM: https://raw.githubusercontent.com/cloud-cottage/ppp/main/docs/schemas/ppp-static.schema.json
         continue-on-error: true
 
-      # 每个 run 步骤统一 working-directory: l0/fanmingming；git 的 pathspec 相对该目录，
+      # 每个 run 步骤统一 working-directory: lv0/fanmingming；git 的 pathspec 相对该目录，
       # 因此 dist / dist/tv.json 都写仓内相对路径（git 从子目录执行同样有效）。
       - name: Commit dist if changed
-        working-directory: l0/fanmingming
+        working-directory: lv0/fanmingming
         run: |
           if [ -n "$(git status --porcelain -- dist)" ]; then
             git config user.name "ppp-fanmingming-bot"

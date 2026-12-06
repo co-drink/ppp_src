@@ -1,6 +1,6 @@
 # ppp_src
 
-PPP 多源仓：**L1 插件源（仓根）+ L0 静态档（`l0/` 子目录）**。由 `ppp_bilibili` 与
+PPP 多源仓：**L1 插件源（仓根）+ L0 静态档（`lv0/` 子目录）**。由 `ppp_bilibili` 与
 `ppp_fanmingming` 合并而来（不保留旧仓 git 历史），旧仓原样留存、之后归档。
 
 > 详细限制（风控 / 缓存 / 播放地址时效 / 不支持的能力等）**见各源清单的 `description` 字段**，
@@ -12,7 +12,7 @@ PPP 多源仓：**L1 插件源（仓根）+ L0 静态档（`l0/` 子目录）**�
 | --- | --- | --- | --- | --- |
 | bilibili | L1 插件 | 单文件 ES 模块（零 `import` / 零 `require`） | `bilibili.json` → `plugins/bilibili.vod.js` | 哔哩哔哩排行榜/分区、视频详情与分 P、免登录 720P MP4 播放；无搜索 |
 | 91porna | L1 插件 | 单文件 ES 模块（零 `import` / 零 `require`） | `91porna.json` → `plugins/91porna.vod.js` | 成人源（NC-17）：AI 短剧 `/ai` + 短视频 `/melonshort/` 两区、子类与排序、搜索、选集、HLS 播放（AES-128）；itemId 用 `ai:` / `ms:` 前缀 |
-| fanmingming | L0 静态档 | 构建管线编译出的 JSON | `l0/fanmingming/dist/tv.json` | fanmingming/live 的 IPv6 IPTV 线路表（82 频道），每 6 小时刷新 |
+| fanmingming | L0 静态档 | 构建管线编译出的 JSON | `lv0/fanmingming/dist/tv.json` | fanmingming/live 的 IPv6 IPTV 线路表（82 频道），每 6 小时刷新 |
 
 ## 订阅地址
 
@@ -31,13 +31,13 @@ https://raw.githubusercontent.com/co-drink/ppp_src/main/bilibili.json
 **fanmingming（L0 静态档）**
 
 ```
-https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/l0/fanmingming/dist/tv.json
+https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/lv0/fanmingming/dist/tv.json
 ```
 
 镜像（raw，仅回退；即产物 `mirrors` 登记的那条）：
 
 ```
-https://raw.githubusercontent.com/co-drink/ppp_src/main/l0/fanmingming/dist/tv.json
+https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json
 ```
 
 ## 开发
@@ -55,7 +55,7 @@ npm run e2e        # 真实 PppRuntime 全链路（PPP_RUNTIME 可覆盖 runtime
 L0 子管线独立：
 
 ```bash
-cd l0/fanmingming && npm ci && npm test && npm run build:offline && npm run validate
+cd lv0/fanmingming && npm ci && npm test && npm run build:offline && npm run validate
 ```
 
 ## 已知限制（91porna）

@@ -29,7 +29,7 @@ const schema = JSON.parse(await readFile(schemaPath, 'utf8'));
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validate = ajv.compile(schema);
 
-/** 跳过：版本库、依赖、L0 产物与自身 schema（L0 走 l0/fanmingming 自己的校验）。 */
+/** 跳过：版本库、依赖、L0 产物与自身 schema（L0 走 lv0/fanmingming 自己的校验）。 */
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'schemas', 'fixtures', 'test', 'tests']);
 const SKIP_FILES = new Set(['package.json', 'package-lock.json']);
 

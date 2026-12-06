@@ -26,7 +26,7 @@
     }
   ],
   "mirrors": [
-    "https://raw.githubusercontent.com/co-drink/ppp_src/main/l0/fanmingming/dist/tv.json"
+    "https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json"
   ],
   "items": [
     {
@@ -2901,5 +2901,5 @@
     }
   ],
   "next": null,
-  "generatedAt": "2026-12-06T14:17:30.400Z"
+  "generatedAt": "2026-12-06T21:59:56.096Z"
 }
