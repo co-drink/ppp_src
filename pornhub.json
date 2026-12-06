@@ -1,0 +1,27 @@
+{
+  "name": "Pornhub PPP 源",
+  "description": "Pornhub 内容源（HPP 1.0，成人内容）：单列表 Asian（/video?c=1），游标分页；视频详情与单集播放，HLS 多档（720P/1080P/480P/240P，按上游可用档位给全）。播放地址带时效（validfrom/validto/hash 签名），由插件每次现取、绝不缓存；不提供搜索。",
+  "meta": {
+    "mature": true
+  },
+  "mirrors": [
+    "https://raw.githubusercontent.com/co-drink/ppp_src/main/pornhub.json"
+  ],
+  "plugins": [
+    {
+      "id": "pornhub.vod",
+      "name": "Pornhub",
+      "version": "1.0.0",
+      "description": "Asian 单列表分页浏览、视频详情、HLS 多档播放；播放地址带时效、每次现取。",
+      "url": "plugins/pornhub.vod.js",
+      "protocol": "ppp",
+      "contentType": "vod",
+      "priority": 50,
+      "viewTtlSec": 300,
+      "timeout": {
+        "detail": 15000,
+        "media": 15000
+      }
+    }
+  ]
+}

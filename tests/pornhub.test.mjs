@@ -1,0 +1,422 @@
+/**
+ * plugins/pornhub.vod.js 的本地模拟验证（node --test，离线、不联网）。
+ *
+ * mock 宿主按 PPP §5.3 的 hg.http.fetch 形状构造，响应体取自 fixtures/pornhub/ 下的
+ * 真实页面裁剪片段（list-page1.html / list-404.html / embed.html / view-desktop.html）。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const root = new URL('../', import.meta.url);
+const source = await readFile(new URL('plugins/pornhub.vod.js', root), 'utf8');
+const module_ = await import(`data:text/javascript;base64,${Buffer.from(source, 'utf8').toString('base64')}`);
+
+const read = name => readFile(new URL(`fixtures/pornhub/${name}`, root), 'utf8');
+const page1 = await read('list-page1.html');
+const notFound = await read('list-404.html');
+const embed = await read('embed.html');
+const viewDesktop = await read('view-desktop.html');
+
+const ctx = { requestId: 'sim', deadline: null, signal: new AbortController().signal };
+
+const VKEY = '6a96bee8edac3';
+const MENU_VKEYS = [...page1.slice(0, page1.indexOf('<ul id="videoCategory"')).matchAll(
+  /data-video-vkey="([^"]+)"/g,
+)].map(m => m[1]);
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function makeStorage() {
+  const map = new Map();
+  return {
+    async get(key) {
+      const entry = map.get(key);
+      if (!entry) return undefined;
+      if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
+        map.delete(key);
+        return undefined;
+      }
+      return entry.value;
+    },
+    async set(key, value, options) {
+      const ttl = options && options.ttlSec;
+      map.set(key, {
+        value,
+        expiresAt: typeof ttl === 'number' && ttl > 0 ? Date.now() + ttl * 1000 : null,
+      });
+    },
+    async remove(key) {
+      map.delete(key);
+    },
+    _map: map,
+  };
+}
+
+/** 极简宿主：记录每次 fetch 的 req，handler 可覆盖任意路由（默认走 fixtures）。 */
+function makeHost({ handler } = {}) {
+  const calls = [];
+  const hg = {
+    PluginError: class PluginError extends Error {
+      constructor(code, message) {
+        super(message);
+        this.code = code;
+      }
+    },
+    http: {
+      async fetch(req) {
+        req.startedAt = Date.now();
+        calls.push(req);
+        try {
+        const resolved = handler ? await handler(req) : undefined;
+        const entry = resolved === undefined ? {} : resolved;
+        if (entry.throw) throw entry.throw;
+        const status = entry.status ?? 200;
+        let data = entry.data;
+        if (data === undefined) {
+          if (req.url.includes('/embed/')) data = embed;
+          else if (req.url.includes('view_video.php')) data = viewDesktop;
+          else data = page1;
+        }
+        return { ok: status >= 200 && status < 300, status, url: req.url, data };
+        } finally {
+          req.finishedAt = Date.now();
+        }
+      },
+    },
+    storage: makeStorage(),
+  };
+  return { hg, calls };
+}
+
+const plugin = host => module_.default(host || makeHost().hg);
+const isPluginError = code => error => {
+  assert.equal(error.code, code, `期望 ${code}，实际 ${error.code}：${error.message}`);
+  assert.ok(error instanceof Error);
+  return true;
+};
+
+test('meta 与工厂：mature 源，仅 home / media 两个能力', () => {
+  assert.equal(module_.meta.id, 'pornhub.vod');
+  assert.equal(module_.meta.name, 'Pornhub');
+  assert.equal(module_.meta.version, '1.0.0');
+  assert.equal(module_.meta.protocol, 1);
+  assert.equal(module_.meta.kind, 'source');
+  assert.equal(module_.meta.mature, true);
+  assert.equal(module_.meta.defaultHeaders.Referer, 'https://www.pornhub.com/');
+  assert.match(module_.meta.defaultHeaders['User-Agent'], /Mozilla\/5\.0/);
+
+  const exported = plugin();
+  assert.ok(exported.home && typeof exported.home === 'object');
+  assert.ok(exported.media && typeof exported.media === 'object');
+  assert.equal(typeof exported.home.getSections, 'function');
+  assert.equal(typeof exported.home.listSection, 'function');
+  assert.equal(typeof exported.media.getDetail, 'function');
+  assert.equal(typeof exported.media.resolvePlayback, 'function');
+  assert.equal(exported.search, undefined, '不提供搜索');
+  assert.equal(exported.catalog, undefined, '不提供 catalog（唯一列表走 home）');
+  console.log('PASS  meta 与工厂能力面');
+});
+
+test('① 列表只取主网格：30 条、不混页头菜单的 4 个 vkey', async () => {
+  assert.equal(MENU_VKEYS.length, 4, `fixture 页头菜单应有 4 个 vkey，实际 ${MENU_VKEYS.length}`);
+  const { hg, calls } = makeHost();
+  const home = await plugin(hg).home.getSections({}, ctx);
+
+  assert.equal(home.next, null);
+  assert.equal(home.items.length, 1, '只有 1 个分区');
+  const section = home.items[0];
+  assert.equal(section.id, 'asian');
+  assert.equal(section.title, 'Asian');
+  assert.equal(section.layout, 'row');
+  assert.equal(section.more, true);
+  assert.equal(section.items.length, 20, '首页只给前 20 条');
+
+  const allVkeys = [...page1.matchAll(/data-video-vkey="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(allVkeys.length, 34, '整页 34 个 vkey（30 主网格 + 4 页头菜单）');
+  const gridStart = page1.indexOf('<ul id="videoCategory"');
+  const gridVkeys = new Set(
+    [...page1.slice(gridStart).matchAll(/data-video-vkey="([^"]+)"/g)].map(m => m[1]),
+  );
+  assert.equal(gridVkeys.size, 30, '主网格内 30 个不同 vkey');
+  // 页头菜单里有 3 个 vkey 只存在于菜单（第 4 个与网格某条重复，属正常推荐）。
+  const menuOnly = MENU_VKEYS.filter(vkey => !gridVkeys.has(vkey));
+  assert.ok(menuOnly.length >= 3, `页头独占 vkey 应 ≥3，实际 ${menuOnly.length}`);
+  for (const item of section.items) {
+    assert.ok(gridVkeys.has(item.id), `条目 ${item.id} 不在主网格里（混入了页头菜单）`);
+    assert.ok(!menuOnly.includes(item.id), `条目 ${item.id} 来自页头菜单，属于脏数据`);
+    assert.equal(item.type, 'video');
+    assert.ok(item.title.length > 0);
+    assert.ok(item.durationSec > 0, `条目 ${item.id} 缺少时长`);
+    assert.ok(item.cover.startsWith('https://'), '封面必须 https');
+    assert.ok(item.stats.plays > 0);
+  }
+
+  assert.equal(calls.length, 1);
+  const req = calls[0];
+  assert.match(req.url, /^https:\/\/www\.pornhub\.com\/video\?c=1$/);
+  assert.equal(req.responseType, 'text');
+  assert.equal(req.retry, 0, '列表页不重试');
+  assert.ok(req.maxBytes >= 2.5 * 1024 * 1024, `maxBytes 应 ≥2.5MB，实际 ${req.maxBytes}`);
+  assert.ok(req.timeoutMs >= 15000, `timeoutMs 应 ≥15000，实际 ${req.timeoutMs}`);
+  assert.equal(req.signal, ctx.signal);
+  console.log(`PASS  主网格 30 条 → 首页 20 条 · 页头 ${MENU_VKEYS.length} 个 vkey 已排除`);
+});
+
+test('列表解析 30 条主网格（含时长/播放量/封面）', async () => {
+  const { hg } = makeHost();
+  // 用 page=2 的游标拉同一份 fixture：验证 30 条全量解析与游标推进。
+  const page = await plugin(hg).home.listSection({ sectionId: 'asian', cursor: '{"page":2}' }, ctx);
+  assert.equal(page.sectionId, 'asian');
+  assert.equal(page.items.length, 30);
+  assert.deepEqual(JSON.parse(page.next), { page: 3 });
+  console.log('PASS  主网格全量 30 条 · next={"page":3}');
+});
+
+test('② 没有 #videoCategory 容器 ⇒ next:null（HTTP 404 与 200 都算正常结束）', async () => {
+  for (const status of [404, 200]) {
+    const { hg, calls } = makeHost({
+      handler: req => (req.url.includes('/video?c=1')
+        ? { status, data: notFound }
+        : undefined),
+    });
+    const page = await plugin(hg).home.listSection(
+      { sectionId: 'asian', cursor: '{"page":9999}' },
+      ctx,
+    );
+    assert.equal(page.items.length, 0, `status=${status} 时不应有条目`);
+    assert.equal(page.next, null, `status=${status} 时必须 next:null，而不是继续翻页`);
+    assert.equal(calls.length, 1);
+  }
+
+  // 404 页里那 29 个无关 vkey 不得被当成条目。
+  assert.ok(notFound.includes('data-video-vkey'));
+  console.log('PASS  无容器 ⇒ next:null（404 / 200 两种）');
+});
+
+test('②b 有容器但 0 条 ⇒ UPSTREAM_CHANGED（与末页区分开）', async () => {
+  const { hg } = makeHost({
+    handler: req => (req.url.includes('/video?c=1')
+      ? { data: '<html><body><ul id="videoCategory" class="x"></ul></body></html>' }
+      : undefined),
+  });
+  await assert.rejects(
+    () => plugin(hg).home.listSection({ sectionId: 'asian' }, ctx),
+    isPluginError('UPSTREAM_CHANGED'),
+  );
+  console.log('PASS  容器存在但 0 条 → UPSTREAM_CHANGED');
+});
+
+test('列表缓存：同页命中零请求、TTL ≤600s、只存条目快照', async () => {
+  const { hg, calls } = makeHost();
+  const api = plugin(hg);
+  const first = await api.home.getSections({}, ctx);
+  assert.equal(calls.length, 1);
+  const second = await api.home.getSections({}, ctx);
+  assert.equal(calls.length, 1, '第二次应命中缓存');
+  assert.deepEqual(second.items[0].items.map(i => i.id), first.items[0].items.map(i => i.id));
+
+  assert.ok(hg.storage._map.size > 0);
+  for (const [key, entry] of hg.storage._map) {
+    assert.match(key, /^pornhub:list:v1:\d+$/);
+    assert.ok(Array.isArray(entry.value));
+    const ttlLeft = entry.expiresAt - Date.now();
+    assert.ok(ttlLeft > 0 && ttlLeft <= 600 * 1000, `TTL 应 ≤600s，实际 ${ttlLeft}ms`);
+    const json = JSON.stringify(entry.value);
+    assert.ok(!json.includes('m3u8'), '缓存不得出现播放地址');
+    assert.ok(!json.includes('"url"'), '缓存只存条目快照');
+  }
+  console.log(`PASS  列表缓存 ${hg.storage._map.size} 页 · 命中零请求 · 无播放地址`);
+});
+
+test('③ 详情：embed 字段与单集结构', async () => {
+  const { hg, calls } = makeHost();
+  const detail = await plugin(hg).media.getDetail({ id: VKEY }, ctx);
+
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^https:\/\/www\.pornhub\.com\/embed\/6a96bee8edac3$/);
+  assert.equal(calls[0].responseType, 'text');
+
+  assert.equal(detail.id, VKEY);
+  assert.match(detail.title, /VR Bangers/);
+  assert.equal(detail.type, 'video');
+  assert.ok(detail.cover.startsWith('https://'));
+  assert.equal(detail.durationSec, 409);
+  assert.equal(detail.episodeCount, 1);
+  assert.equal(detail.totalEpisodes, 1);
+  assert.equal(detail.playlists.length, 1);
+  const playlist = detail.playlists[0];
+  assert.equal(playlist.id, 'main');
+  assert.equal(playlist.kind, 'main');
+  assert.equal(playlist.label, '正片');
+  assert.equal(playlist.episodes.length, 1);
+  assert.deepEqual(playlist.episodes[0], { id: '1', index: 1, label: '正片', durationSec: 409 });
+  console.log('PASS  详情字段与单集结构');
+});
+
+test('③b 详情：video_unavailable_country=true ⇒ CONTENT_LOCKED；false/空串不遮挡', async () => {
+  const locked = embed.replace('"video_unavailable_country":"false"', '"video_unavailable_country":"true"');
+  await assert.rejects(
+    () => plugin(makeHost({ handler: () => ({ data: locked }) }).hg).media.getDetail({ id: VKEY }, ctx),
+    isPluginError('CONTENT_LOCKED'),
+  );
+
+  for (const value of ['false', '']) {
+    const html = embed.replace('"video_unavailable_country":"false"', `"video_unavailable_country":"${value}"`);
+    const detail = await plugin(makeHost({ handler: () => ({ data: html }) }).hg)
+      .media.getDetail({ id: VKEY }, ctx);
+    assert.equal(detail.id, VKEY, `country=${JSON.stringify(value)} 不应误判为遮挡`);
+  }
+  console.log('PASS  地区限制只认非空 true');
+});
+
+test('④ 播放：4 条 HLS、首条 720P、桌面 UA；地址不缓存', async () => {
+  const { hg, calls } = makeHost();
+  const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
+
+  assert.equal(calls.length, 1, '桌面形态一次成功就不该再打移动形态');
+  assert.match(calls[0].url, /^https:\/\/www\.pornhub\.com\/view_video\.php\?viewkey=6a96bee8edac3$/);
+  assert.match(calls[0].headers['User-Agent'], /Macintosh/);
+  assert.equal(calls[0].retry, 0);
+
+  assert.equal(result.durationSec, 409);
+  assert.equal(result.streams.length, 4, `应给全 4 档，实际 ${result.streams.length}`);
+  assert.deepEqual(result.streams.map(s => s.label), ['720P', '1080P', '480P', '240P']);
+  assert.equal(result.streams[0].label, '720P');
+  for (const stream of result.streams) {
+    assert.equal(stream.kind, 'media');
+    assert.equal(stream.format, 'hls');
+    assert.equal(stream.codec, 'h264');
+    assert.match(stream.url, /^https:\/\/.+\/master\.m3u8\?/);
+  }
+  assert.equal(hg.storage._map.size, 0, '播放地址绝不允许进缓存');
+  console.log('PASS  4 档 HLS（720→1080→480→240）· 地址零缓存');
+});
+
+test('④b 470/471/474/410 双形态：桌面命中锁定码 → 换移动 UA 再取一次', async () => {
+  for (const status of [410, 470, 471, 474]) {
+    let attempt = 0;
+    const { hg, calls } = makeHost({
+      handler: () => {
+        attempt += 1;
+        return attempt === 1 ? { status, data: '' } : { data: viewDesktop };
+      },
+    });
+    const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
+    assert.equal(result.streams.length, 4, `status=${status} 换 UA 后应拿到 4 档`);
+    assert.equal(calls.length, 2, `status=${status} 应恰好两次请求`);
+    assert.match(calls[0].headers['User-Agent'], /Macintosh/);
+    assert.match(calls[1].headers['User-Agent'], /iPhone/, '第二形态必须是移动 UA');
+    const gap = calls[1].startedAt !== undefined ? calls[1].startedAt - calls[0].finishedAt : null;
+    if (gap !== null) assert.ok(gap >= 150, `两形态间隔应 ≥150ms，实际 ${gap}ms`);
+  }
+  console.log('PASS  410/470/471/474 → 换移动 UA 后成功');
+});
+
+test('④c 两套形态都命中锁定码 ⇒ CONTENT_LOCKED；映射函数逐码可断言', async () => {
+  for (const status of [410, 470, 471, 474]) {
+    const { hg, calls } = makeHost({ handler: () => ({ status, data: '' }) });
+    await assert.rejects(
+      () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
+      isPluginError('CONTENT_LOCKED'),
+    );
+    assert.equal(calls.length, 2, '两套形态都要试过');
+  }
+
+  const hg = makeHost().hg;
+  const table = {
+    410: 'CONTENT_LOCKED',
+    470: 'CONTENT_LOCKED',
+    471: 'CONTENT_LOCKED',
+    474: 'CONTENT_LOCKED',
+    401: 'AUTH_REQUIRED',
+    403: 'AUTH_REQUIRED',
+    404: 'NOT_FOUND',
+    412: 'RATE_LIMITED',
+    429: 'RATE_LIMITED',
+    500: 'UPSTREAM_ERROR',
+  };
+  for (const [status, code] of Object.entries(table)) {
+    const error = module_.statusToError(hg, Number(status));
+    assert.equal(error.code, code, `HTTP ${status} 应映射为 ${code}`);
+    assert.ok(error instanceof hg.PluginError);
+  }
+  const lockedError = module_.statusToError(hg, 471);
+  assert.match(lockedError.message, /播放地址已过期/);
+  console.log('PASS  锁定码 → CONTENT_LOCKED（映射表全覆盖）');
+});
+
+test('⑤ 捕获结构变化：播放页没有 HLS ⇒ UPSTREAM_CHANGED（两形态都试过）', async () => {
+  // 404 页没有 flashvars，最贴近「上游改版后播放页没有 mediaDefinitions」。
+  const { hg, calls } = makeHost({ handler: () => ({ data: notFound }) });
+  await assert.rejects(
+    () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
+    isPluginError('UPSTREAM_CHANGED'),
+  );
+  assert.equal(calls.length, 2);
+  console.log('PASS  无 HLS → UPSTREAM_CHANGED');
+});
+
+test('⑥ 封面 http→https 升级（列表与详情）', async () => {
+  const httpList = page1.replace(/https:\\?\/\\?\/pix-fl/g, m => m.replace('https', 'http'));
+  const host = makeHost({ handler: req => ({ data: req.url.includes('/embed/') ? embed : httpList }) });
+  const section = (await plugin(host.hg).home.getSections({}, ctx)).items[0];
+  assert.ok(section.items[0].cover.startsWith('https://'), '列表封面必须升级为 https');
+  assert.ok(!section.items[0].cover.startsWith('http://'));
+
+  const httpEmbed = embed.replace(/"image_url":"https:/, '"image_url":"http:');
+  const detail = await plugin(makeHost({ handler: () => ({ data: httpEmbed }) }).hg)
+    .media.getDetail({ id: VKEY }, ctx);
+  assert.ok(detail.cover.startsWith('https://'), '详情封面必须升级为 https');
+  console.log('PASS  http→https 封面升级');
+});
+
+test('控制类错误原样上抛（CANCELLED / TIMEOUT，不换形态重试）', async () => {
+  for (const code of ['CANCELLED', 'TIMEOUT']) {
+    for (const capability of ['home', 'media']) {
+      const { hg, calls } = makeHost({
+        handler: () => ({ throw: new (makeHost().hg.PluginError)(code, code) }),
+      });
+      const api = plugin(hg);
+      const run = capability === 'home'
+        ? () => api.home.getSections({}, ctx)
+        : () => api.media.resolvePlayback({ mediaId: VKEY }, ctx);
+      await assert.rejects(run, isPluginError(code));
+      assert.equal(calls.length, 1, `${code} 不得触发第二形态`);
+    }
+  }
+  console.log('PASS  CANCELLED / TIMEOUT 原样上抛');
+});
+
+test('非法入参：未知分区 / 坏游标 / 坏 vkey 均零请求', async () => {
+  const { hg, calls } = makeHost();
+  const api = plugin(hg);
+  await assert.rejects(() => api.home.listSection({ sectionId: 'nope' }, ctx), isPluginError('NOT_FOUND'));
+  await assert.rejects(
+    () => api.home.listSection({ sectionId: 'asian', cursor: 'not-json' }, ctx),
+    isPluginError('INVALID_ARGUMENT'),
+  );
+  for (const id of ['', 'abc', '../../etc/passwd', 'x'.repeat(3)]) {
+    await assert.rejects(() => api.media.getDetail({ id }, ctx), isPluginError('INVALID_ARGUMENT'));
+    await assert.rejects(
+      () => api.media.resolvePlayback({ mediaId: id }, ctx),
+      isPluginError('INVALID_ARGUMENT'),
+    );
+  }
+  assert.equal(calls.length, 0);
+  console.log('PASS  非法入参 → INVALID_ARGUMENT / NOT_FOUND 且零请求');
+});
+
+test('详情 404 → NOT_FOUND；429 → RATE_LIMITED', async () => {
+  await assert.rejects(
+    () => plugin(makeHost({ handler: () => ({ status: 404, data: notFound }) }).hg)
+      .media.getDetail({ id: VKEY }, ctx),
+    isPluginError('NOT_FOUND'),
+  );
+  await assert.rejects(
+    () => plugin(makeHost({ handler: () => ({ status: 429, data: '' }) }).hg)
+      .media.getDetail({ id: VKEY }, ctx),
+    isPluginError('RATE_LIMITED'),
+  );
+  console.log('PASS  详情错误码映射');
+});
