@@ -1,0 +1,27 @@
+{
+  "name": "91porna PPP 源",
+  "description": "91porna 内容源（HPP 1.0，成人内容 / NC-17）：两区——AI 短剧（/ai，82 页 × 20 集）与短视频（/melonshort/，子类 5 个）。itemId 带命名空间前缀（短剧 ai:<id>、短视频 ms:<id>）。上游全部服务端渲染 HTML、无 JSON API；播放为 HLS + AES-128，地址带 auth_key 时效签名，由插件每次现取、绝不缓存。列表快照可缓存 600s。",
+  "meta": {
+    "mature": true
+  },
+  "mirrors": [
+    "https://raw.githubusercontent.com/co-drink/ppp_src/main/91porna.json"
+  ],
+  "plugins": [
+    {
+      "id": "91porna.vod",
+      "name": "91porna",
+      "version": "1.0.0",
+      "description": "AI 短剧 + 短视频两区浏览、子类/排序、搜索、选集与单集 HLS 播放；播放地址带 auth_key 时效，每次现取。",
+      "url": "plugins/91porna.vod.js",
+      "protocol": "ppp",
+      "contentType": "vod",
+      "priority": 50,
+      "viewTtlSec": 300,
+      "timeout": {
+        "detail": 15000,
+        "media": 15000
+      }
+    }
+  ]
+}
