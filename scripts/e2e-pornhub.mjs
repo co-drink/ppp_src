@@ -89,6 +89,10 @@ const rt = new PppRuntime({
   fetchImpl,
   isolation: 'none',
   adultEnabled: true,
+  // runtime 默认 media 预算只有 5000ms（DEFAULT_TIMEOUTS.media）。插件按形态重取要
+  // 「页面 ~0.7s × 最多 5 次 + 600ms 间隔 × 4」≈ 6–7s，5s 会把重取逻辑半路掐掉，
+  // 测出来的就不是插件行为而是宿主预算。这里按真实播放场景给足 20s。
+  defaultTimeouts: { media: 20000 },
   logger: (message, detail) =>
     console.log('  [runtime]', message, detail && detail.message ? detail.message : detail ?? ''),
 });
@@ -157,42 +161,36 @@ log('DETAIL', `elapsed=${detailElapsed}ms title=${JSON.stringify(detail.title)} 
   `durationSec=${detail.durationSec ?? '-'} episodes=${episodes.length} ` +
   `cover=${detail.cover ? new URL(detail.cover).protocol : '-'} episode=${episodes[0].id}`);
 
-// ── 6. playback（真实 view_video.php → flashvars → 4 档 HLS） ────────────────
-// 上游同一个视频页会在两套签名形态间 A/B 漂移：hv-h 的 `?h=&e=&f=1`（本机实测 410）
-// 与 ev-h 的 `?validfrom&validto&ipa&hdl&hash`（200）。插件按规范不代拉媒体，所以
-// 「地址可用性」由本脚本验证：取地址后立即试 master，410 就重新取一次（换到另一形态）。
-// 这不改变插件行为，只是把真实链路的现状如实测出来。
+// ── 6. playback（真实 view_video.php → flashvars → 好形态 4 档 HLS） ────────────
+// 上游每次请求 A/B 随机下发两种签名形态：ev-h 的 `?validfrom&validto&ipa&hdl&hash`
+// （可播，200）与 hv-h 的 `?h=&e=&f=1`（本机恒 410）。插件负责「只拿到坏形态时重取
+// 页面」，所以这里必须断言插件交出来的就是好形态，而不是像旧版那样在本脚本里撞运气重来。
 assert.equal(episodes[0].durationSec > 0 || (detail.durationSec ?? 0) > 0, true, '详情必须带时长');
-let playback = null;
-let stream = null;
-let master = null;
-let masterText = '';
-let streamHeaders = {};
-const playbackAttempts = [];
-for (let attempt = 1; attempt <= 5; attempt += 1) {
-  const started = Date.now();
-  playback = await rt.playback({ peerId: peer.id, itemId, episodeId: episodes[0].id });
-  const elapsed = Date.now() - started;
-  assert.equal(playback.streams.length, 4, `应给全 4 档，实际 ${playback.streams.length}`);
-  assert.equal(playback.streams[0].label, '720P', `首条应为 720P，实际 ${playback.streams[0].label}`);
-  for (const item of playback.streams) {
-    assert.match(item.url, /^https:\/\//, '播放地址必须 https');
-    assert.equal(item.format, 'hls');
-    assert.equal(item.codec, 'h264');
-  }
-  stream = playback.streams[0];
-  streamHeaders = { ...(stream.headers && typeof stream.headers === 'object' ? stream.headers : {}) };
-  master = await getWithRetry(stream.url, streamHeaders);
-  masterText = await master.text();
-  playbackAttempts.push(master.status);
-  log('PLAYBACK', `#${attempt} elapsed=${elapsed}ms streams=${playback.streams.length} ` +
-    `labels=${playback.streams.map(s => s.label).join(',')} durationSec=${playback.durationSec ?? '-'} ` +
-    `签名形态=${new URL(stream.url).host} [${[...new URL(stream.url).searchParams.keys()].join('&')}] master=${master.status}`);
-  if (master.status === 200) break;
-  // 410 说明命中了另一套（本机不可用的）签名形态；等 2.5s 重取。
-  if (attempt < 5) await sleep(2500);
+const playbackStarted = Date.now();
+const playback = await rt.playback({ peerId: peer.id, itemId, episodeId: episodes[0].id });
+const playbackElapsed = Date.now() - playbackStarted;
+const stream = playback.streams[0];
+const streamHeaders = { ...(stream.headers && typeof stream.headers === 'object' ? stream.headers : {}) };
+const streamUrl = new URL(stream.url);
+
+assert.equal(playback.streams.length, 4, `应给全 4 档，实际 ${playback.streams.length}`);
+assert.equal(stream.label, '720P', `首条应为 720P，实际 ${stream.label}`);
+for (const item of playback.streams) {
+  assert.match(item.url, /^https:\/\//, '播放地址必须 https');
+  assert.equal(item.format, 'hls');
+  assert.equal(item.codec, 'h264');
+  const host = new URL(item.url).host;
+  assert.ok(host.startsWith('ev-h.'), `插件交出的必须是好形态（ev-h.*），实际 host=${host}`);
+  assert.ok(item.url.includes('validfrom'), `好形态必须带 validfrom 签名，实际 ${item.url}`);
+  assert.ok(!/[?&]h=/.test(item.url), `坏形态（?h= 型）地址绝不该出现，实际 ${item.url}`);
 }
-console.log(`          · 取地址尝试=${playbackAttempts.join('/')} 最终 host=${new URL(stream.url).host}`);
+log('PLAYBACK', `elapsed=${playbackElapsed}ms streams=${playback.streams.length} ` +
+  `labels=${playback.streams.map(s => s.label).join(',')} durationSec=${playback.durationSec ?? '-'} ` +
+  `host=${streamUrl.host} 参数=${[...streamUrl.searchParams.keys()].join('&')} ` +
+  `validfrom=${streamUrl.searchParams.has('validfrom')}`);
+
+const master = await getWithRetry(stream.url, streamHeaders);
+const masterText = await master.text();
 
 // ── 7. 播放链路证明：master.m3u8 → 子 playlist → 首个分片 ────────────────────
 assert.equal(master.status, 200, `master.m3u8 必须 200，实际 ${master.status}`);

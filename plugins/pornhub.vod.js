@@ -75,8 +75,11 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
  *    video_unavailable_country 都在里面；embed 的 mediaDefinitions 只有 480P，
  *    **不能当播放源**。
  * ⑥ 播放必须打 view_video.php?viewkey=<vkey>（1.5–1.6MB）解析 flashvars_<n>。
- *    桌面 UA 与移动 UA 两套形态的可用性会随时间漂移（两份独立实测结论相反），
- *    因此命中 410/470/471/474 时必须换另一套 UA 再试一次，禁止写死单一形态。
+ *    上游每次请求会随机下发两种签名形态（A/B，与 UA 无关）：
+ *      · ev-h.* 主机 + validfrom/validto/ipa/hash —— 可播（200）；
+ *      · hv-h.* 主机 + `?h=` 短签名 —— 本机实测恒 410。
+ *    只抽到坏形态时**同一 UA 重取页面**（最多 4 次，间隔 600ms），
+ *    坏形态地址绝不交给用户（交出去点了播不出来）。
  * ⑦ 播放地址带 validfrom/validto/ipa/hash 签名，随时过期；**永不缓存地址**，
  *    列表缓存只存条目快照。
  */
@@ -100,11 +103,7 @@ const BASE = 'https://www.pornhub.com';
 const LIST_PATH = '/video?c=1';
 const DESKTOP_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const MOBILE_UA =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
-
 const LIST_HEADERS = { Referer: `${BASE}/`, 'User-Agent': DESKTOP_UA, Accept: 'text/html' };
-const MOBILE_HEADERS = { Referer: `${BASE}/`, 'User-Agent': MOBILE_UA, Accept: 'text/html' };
 
 const LIST_TIMEOUT_MS = 15000;
 const LIST_MAX_BYTES = 3 * 1024 * 1024; // 页面 1.4MB，留足余量
@@ -117,14 +116,16 @@ const HOME_ITEM_LIMIT = 20;
 
 const LIST_CACHE_KEY = 'pornhub:list:v1:';
 const LIST_CACHE_TTL_SEC = 600; // ≤600s，只存条目快照
-/** 两套播放形态之间的串行间隔（上游限流：串行 + ≥150ms）。 */
-const FORM_GAP_MS = 180;
+/** 取到坏形态（`?h=` 型）后重取页面的间隔；上游 A/B 轮流下发，隔一次往往就换了形态。 */
+const VARIANT_RETRY_GAP_MS = 600;
+/** 首次取页之外最多再重取几次（实测 2–3 次内必中好形态）。 */
+const VARIANT_RETRY_MAX = 4;
 
 /** 画质偏好：720 优先，其次 1080 / 480 / 240。 */
 const QUALITY_ORDER = [720, 1080, 480, 240];
 const QUALITY_LABEL = { 240: '240P', 480: '480P', 720: '720P', 1080: '1080P' };
 
-/** 这些状态码表示「地址签发 IP 不在当前网络」或签名过期，两套形态都要试。 */
+/** 这些状态码表示「地址签发 IP 不在当前网络」或签名过期。 */
 const LOCK_STATUSES = new Set([410, 470, 471, 474]);
 
 /**
@@ -529,14 +530,27 @@ export default hg => {
     }));
   }
 
-  /** 单套形态取一次播放页；失败抛出，由 resolvePlayback 决定是否换 UA 再来。 */
-  async function playbackForm(ctx, vkey, headers) {
+  /**
+   * 播放变体形态判定（上游 A/B 两套签名，与 UA 无关，全部来自真实实测）：
+   *   · ev-h.* 主机 或 带 validfrom/validto/ipa/hash 签名 → 可播（实测 200）；
+   *   · hv-h.* 主机 或 `?h=` 短签名                → 本机恒 410，**禁止**当 streams 返回。
+   * 既不像好形态也不像坏形态的（上游换了新形态）按可用处理，只强拦已知恒 410 的 `?h=` 型。
+   */
+  function isBadVariant(url) {
+    const text = String(url || '');
+    const host = ((/^https?:\/\/([^/?#]+)/i.exec(text) || [])[1] || '').toLowerCase();
+    if (host.startsWith('ev-h.') || /[?&]validfrom=/.test(text)) return false;
+    return host.startsWith('hv-h.') || /[?&]h=/.test(text);
+  }
+
+  /** 取一次播放页并解析 HLS；失败抛出，由 resolvePlayback 决定是否重取。 */
+  async function playbackForm(ctx, vkey) {
     const response = await fetchHtml(
       ctx,
       `${BASE}/view_video.php?viewkey=${encodeURIComponent(vkey)}`,
       15000,
       VIEW_MAX_BYTES,
-      headers,
+      LIST_HEADERS,
     );
     if (!response.ok) throw statusToError(hg, response.status);
 
@@ -549,7 +563,7 @@ export default hg => {
         ? fallbackMediaDefinitions(flash.raw)
         : [];
 
-    const streams = streamsOf(definitions, headers);
+    const streams = streamsOf(definitions, LIST_HEADERS);
     if (!streams.length) {
       throw new hg.PluginError('UPSTREAM_CHANGED', 'Pornhub 播放页没有解析出 HLS 地址');
     }
@@ -560,35 +574,55 @@ export default hg => {
   }
 
   /**
-   * 双形态容错：桌面 UA 优先；命中 410/470/471/474（或该形态解析不出 HLS）时
-   * 换移动 UA 再试一次。两套都不行才报错 —— 因为两套形态的可用性会随时间漂移，
-   * 写死任何单一 UA 都会在某个时间点整源失效。
+   * 按**播放变体形态**重取：上游每次请求随机下发好形态（ev-h/validfrom，可播）或
+   * 坏形态（hv-h/?h=，恒 410），与 UA 无关，换 UA 无用。只拿到坏形态时同一 UA 重取
+   * 页面（间隔 600ms，最多 4 次），仍只有坏形态就报 CONTENT_LOCKED —— 绝不把坏形态
+   * 地址当 streams 交给用户（那会让用户点了播不出来）。
    */
   async function resolvePlayback(params, ctx) {
     const vkey = vkeyOf(params && params.mediaId);
     let firstError = null;
-    try {
-      return await playbackForm(ctx, vkey, LIST_HEADERS);
-    } catch (error) {
-      if (isControlError(error)) throw error;
-      firstError = error;
+    let sawBadVariant = false;
+
+    for (let attempt = 0; attempt <= VARIANT_RETRY_MAX; attempt += 1) {
+      if (attempt > 0) {
+        if (ctx && ctx.signal && ctx.signal.aborted) {
+          throw new hg.PluginError('CANCELLED', '调用已取消');
+        }
+        // deadline 预算不够再重取一轮，就别白等 600ms 了。
+        if (remainingMs(ctx) < VARIANT_RETRY_GAP_MS + 1000) break;
+        await sleep(VARIANT_RETRY_GAP_MS);
+      }
+
+      let page;
+      try {
+        page = await playbackForm(ctx, vkey);
+      } catch (error) {
+        if (isControlError(error)) throw error;
+        // 播放页结构变化（根本没有 HLS）重取也没用，直接上抛。
+        if (error && error.code === 'UPSTREAM_CHANGED') throw error;
+        firstError = firstError || error;
+        continue;
+      }
+
+      // 一页里若混有两种形态，只交好形态：坏形态交出去等于给用户一个播不了的地址。
+      const usable = page.streams.filter(stream => !isBadVariant(stream.url));
+      if (usable.length) {
+        const out = { streams: usable };
+        if (page.durationSec) out.durationSec = page.durationSec;
+        return out;
+      }
+      sawBadVariant = true;
     }
 
-    if (ctx && ctx.signal && ctx.signal.aborted) {
-      throw new hg.PluginError('CANCELLED', '调用已取消');
+    if (sawBadVariant) {
+      throw new hg.PluginError(
+        'CONTENT_LOCKED',
+        '上游当前只下发了不可用的播放变体（?h= 型），请稍后重试',
+      );
     }
-    if (remainingMs(ctx) < FORM_GAP_MS + 1000) throw firstError;
-    await sleep(FORM_GAP_MS);
-
-    try {
-      return await playbackForm(ctx, vkey, MOBILE_HEADERS);
-    } catch (error) {
-      if (isControlError(error)) throw error;
-      // 两套都失败：优先报「地址过期 / IP 不一致」，它比结构错误更能解释现状。
-      if (error && error.code === 'CONTENT_LOCKED') throw error;
-      if (firstError && firstError.code === 'CONTENT_LOCKED') throw firstError;
-      throw error || firstError;
-    }
+    if (firstError) throw firstError;
+    throw new hg.PluginError('CONTENT_LOCKED', '上游当前只下发了不可用的播放变体（?h= 型），请稍后重试');
   }
 
   const media = { getDetail, resolvePlayback };

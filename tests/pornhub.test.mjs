@@ -17,6 +17,17 @@ const page1 = await read('list-page1.html');
 const notFound = await read('list-404.html');
 const embed = await read('embed.html');
 const viewDesktop = await read('view-desktop.html');
+/**
+ * 同一页面的「好形态」变体：ev-h 主机 + validfrom/validto/ipa/hash 签名。
+ * 上游每次请求 A/B 随机下发两种签名形态，只有这种可播（实测 200）；由坏形态 fixture
+ * 等价改写而来，不必再往 fixtures/ 塞一份只差签名参数的大文件。
+ */
+const viewGood = viewDesktop
+  .replace(/hv-h\.phncdn\.com/g, 'ev-h.phncdn.com')
+  .replace(
+    /master\.m3u8\?h=[^"&]*&e=\d+&f=1/g,
+    'master.m3u8?validfrom=1796568000&validto=1796571972&ipa=203.0.113.9&hdl=&hash=6f1c2d3e4b5a60798',
+  );
 
 const ctx = { requestId: 'sim', deadline: null, signal: new AbortController().signal };
 
@@ -75,7 +86,7 @@ function makeHost({ handler } = {}) {
         let data = entry.data;
         if (data === undefined) {
           if (req.url.includes('/embed/')) data = embed;
-          else if (req.url.includes('view_video.php')) data = viewDesktop;
+          else if (req.url.includes('view_video.php')) data = viewGood;
           else data = page1;
         }
         return { ok: status >= 200 && status < 300, status, url: req.url, data };
@@ -270,11 +281,11 @@ test('③b 详情：video_unavailable_country=true ⇒ CONTENT_LOCKED；false/�
   console.log('PASS  地区限制只认非空 true');
 });
 
-test('④ 播放：4 条 HLS、首条 720P、桌面 UA；地址不缓存', async () => {
+test('④ 播放：好形态（ev-h/validfrom）一次命中 → 4 条 HLS、首条 720P；地址不缓存', async () => {
   const { hg, calls } = makeHost();
   const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
 
-  assert.equal(calls.length, 1, '桌面形态一次成功就不该再打移动形态');
+  assert.equal(calls.length, 1, '好形态一次成功就不该再重取');
   assert.match(calls[0].url, /^https:\/\/www\.pornhub\.com\/view_video\.php\?viewkey=6a96bee8edac3$/);
   assert.match(calls[0].headers['User-Agent'], /Macintosh/);
   assert.equal(calls[0].retry, 0);
@@ -288,42 +299,44 @@ test('④ 播放：4 条 HLS、首条 720P、桌面 UA；地址不缓存', async
     assert.equal(stream.format, 'hls');
     assert.equal(stream.codec, 'h264');
     assert.match(stream.url, /^https:\/\/.+\/master\.m3u8\?/);
+    // 好形态的硬特征：ev-h 主机 + validfrom 签名。
+    assert.ok(new URL(stream.url).host.startsWith('ev-h.'), `host 应 ev-h.*：${stream.url}`);
+    assert.ok(stream.url.includes('validfrom='), `应带 validfrom 签名：${stream.url}`);
+    assert.match(stream.headers['User-Agent'], /Macintosh/, '分片必须带取地址时的 UA');
   }
   assert.equal(hg.storage._map.size, 0, '播放地址绝不允许进缓存');
-  console.log('PASS  4 档 HLS（720→1080→480→240）· 地址零缓存');
+  console.log('PASS  好形态 4 档 HLS（720→1080→480→240）· 地址零缓存');
 });
 
-test('④b 470/471/474/410 双形态：桌面命中锁定码 → 换移动 UA 再取一次', async () => {
+test('④b 页面命中锁定码 410/470/471/474 ⇒ 同 UA 重取一次即成功', async () => {
   for (const status of [410, 470, 471, 474]) {
     let attempt = 0;
     const { hg, calls } = makeHost({
       handler: () => {
         attempt += 1;
-        return attempt === 1 ? { status, data: '' } : { data: viewDesktop };
+        return attempt === 1 ? { status, data: '' } : { data: viewGood };
       },
     });
     const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
-    assert.equal(result.streams.length, 4, `status=${status} 换 UA 后应拿到 4 档`);
-    assert.equal(calls.length, 2, `status=${status} 应恰好两次请求`);
-    assert.match(calls[0].headers['User-Agent'], /Macintosh/);
-    assert.match(calls[1].headers['User-Agent'], /iPhone/, '第二形态必须是移动 UA');
+    assert.equal(result.streams.length, 4, `status=${status} 重取后应拿到 4 档`);
+    assert.equal(calls.length, 2, `status=${status} 应恰好两次取页`);
+    // 形态与 UA 无关：重取沿用桌面 UA，不换移动 UA。
+    for (const call of calls) assert.match(call.headers['User-Agent'], /Macintosh/);
     const gap = calls[1].startedAt !== undefined ? calls[1].startedAt - calls[0].finishedAt : null;
-    if (gap !== null) assert.ok(gap >= 150, `两形态间隔应 ≥150ms，实际 ${gap}ms`);
+    if (gap !== null) assert.ok(gap >= 550, `重取间隔应 ≥600ms，实际 ${gap}ms`);
   }
-  console.log('PASS  410/470/471/474 → 换移动 UA 后成功');
+  console.log('PASS  410/470/471/474 页面错误 → 同 UA 重取一次成功');
 });
 
-test('④c 两套形态都命中锁定码 ⇒ CONTENT_LOCKED；映射函数逐码可断言', async () => {
-  for (const status of [410, 470, 471, 474]) {
-    const { hg, calls } = makeHost({ handler: () => ({ status, data: '' }) });
-    await assert.rejects(
-      () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
-      isPluginError('CONTENT_LOCKED'),
-    );
-    assert.equal(calls.length, 2, '两套形态都要试过');
-  }
+test('④c 页面连续命中锁定码 ⇒ CONTENT_LOCKED（重取次数有上限）', async () => {
+  const { hg, calls } = makeHost({ handler: () => ({ status: 410, data: '' }) });
+  await assert.rejects(
+    () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
+    isPluginError('CONTENT_LOCKED'),
+  );
+  assert.equal(calls.length, 5, '首次 + 最多 4 次重取，不能无限打上游');
 
-  const hg = makeHost().hg;
+  const hg2 = makeHost().hg;
   const table = {
     410: 'CONTENT_LOCKED',
     470: 'CONTENT_LOCKED',
@@ -337,23 +350,59 @@ test('④c 两套形态都命中锁定码 ⇒ CONTENT_LOCKED；映射函数逐�
     500: 'UPSTREAM_ERROR',
   };
   for (const [status, code] of Object.entries(table)) {
-    const error = module_.statusToError(hg, Number(status));
+    const error = module_.statusToError(hg2, Number(status));
     assert.equal(error.code, code, `HTTP ${status} 应映射为 ${code}`);
-    assert.ok(error instanceof hg.PluginError);
+    assert.ok(error instanceof hg2.PluginError);
   }
-  const lockedError = module_.statusToError(hg, 471);
+  const lockedError = module_.statusToError(hg2, 471);
   assert.match(lockedError.message, /播放地址已过期/);
-  console.log('PASS  锁定码 → CONTENT_LOCKED（映射表全覆盖）');
+  console.log('PASS  锁定码 → CONTENT_LOCKED（映射表全覆盖）· 取页上限 5');
 });
 
-test('⑤ 捕获结构变化：播放页没有 HLS ⇒ UPSTREAM_CHANGED（两形态都试过）', async () => {
+test('④d 只下发坏形态（?h= 型）⇒ 重取页面，第三次撞到好形态即返回', async () => {
+  let attempt = 0;
+  const { hg, calls } = makeHost({
+    handler: () => {
+      attempt += 1;
+      return { data: attempt < 3 ? viewDesktop : viewGood };
+    },
+  });
+  const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
+
+  assert.equal(calls.length, 3, `前两次坏形态后应重取到第三次，实际取页 ${calls.length} 次`);
+  assert.equal(result.streams.length, 4);
+  for (const stream of result.streams) {
+    assert.ok(new URL(stream.url).host.startsWith('ev-h.'), `host 应 ev-h.*：${stream.url}`);
+    assert.ok(stream.url.includes('validfrom='), `应带 validfrom：${stream.url}`);
+    assert.ok(!/[?&]h=/.test(stream.url), `坏形态地址不得返回：${stream.url}`);
+  }
+  // 形态与 UA 无关：重取全程沿用桌面 UA。
+  for (const call of calls) assert.match(call.headers['User-Agent'], /Macintosh/);
+  console.log('PASS  坏形态 ×2 → 重取 → 第三页好形态（3 次取页）');
+});
+
+test('④e 连续只下发坏形态 ⇒ CONTENT_LOCKED，绝不把坏地址当 streams 返回', async () => {
+  const { hg, calls } = makeHost({ handler: () => ({ data: viewDesktop }) });
+  await assert.rejects(
+    () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
+    error => {
+      assert.equal(error.code, 'CONTENT_LOCKED');
+      assert.match(error.message, /不可用的播放变体/);
+      return true;
+    },
+  );
+  assert.equal(calls.length, 5, '首次 + 最多 4 次重取后就该报错');
+  console.log('PASS  只有坏形态 → CONTENT_LOCKED（坏地址不外泄）');
+});
+
+test('⑤ 捕获结构变化：播放页没有 HLS ⇒ UPSTREAM_CHANGED（重取无意义，立即上抛）', async () => {
   // 404 页没有 flashvars，最贴近「上游改版后播放页没有 mediaDefinitions」。
   const { hg, calls } = makeHost({ handler: () => ({ data: notFound }) });
   await assert.rejects(
     () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
     isPluginError('UPSTREAM_CHANGED'),
   );
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 1, '结构错误不是形态问题，不该重取');
   console.log('PASS  无 HLS → UPSTREAM_CHANGED');
 });
 
