@@ -1,0 +1,23 @@
+{
+  "name": "哔哩哔哩 PPP 源",
+  "description": "哔哩哔哩排行榜/分区内容源（HPP 1.0）。免登录浏览全站与分区排行、视频详情与分 P，播放单条 MP4（最高 720P）。不提供搜索；播放地址带签名、约 1–2 小时过期，由插件每次现取，且请求必须携带 Referer。",
+  "meta": {
+    "mature": false
+  },
+  "mirrors": [
+    "https://raw.githubusercontent.com/co-drink/ppp_src/main/bilibili.json"
+  ],
+  "plugins": [
+    {
+      "id": "bilibili.vod",
+      "name": "哔哩哔哩",
+      "version": "1.0.0",
+      "description": "排行榜/分区浏览、视频详情、720P MP4 播放；免登录、无 Cookie、无搜索。",
+      "url": "plugins/bilibili.vod.js",
+      "protocol": "ppp",
+      "contentType": "vod",
+      "priority": 50,
+      "viewTtlSec": 300
+    }
+  ]
+}

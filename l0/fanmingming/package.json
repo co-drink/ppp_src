@@ -1,0 +1,23 @@
+{
+  "name": "ppp-fanmingming",
+  "version": "0.1.0",
+  "private": true,
+  "description": "把 fanmingming/live 的 IPv6 IPTV 线路表编译成 PPP L0 静态档（dist/tv.json）",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node src/index.mjs",
+    "build:offline": "node src/index.mjs --input test/fixtures/ipv6.m3u",
+    "test": "node --test test/",
+    "validate": "node scripts/validate-dist.mjs",
+    "drift": "node scripts/check-schema-drift.mjs",
+    "verify": "npm test && npm run validate"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
+  }
+}

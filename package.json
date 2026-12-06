@@ -1,0 +1,17 @@
+{
+  "name": "ppp-src",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PPP 多源仓：bilibili L1 插件（仓根）+ fanmingming L0 静态档（l0/fanmingming）",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/",
+    "smoke": "node scripts/smoke.mjs",
+    "e2e": "node scripts/e2e-runtime.mjs",
+    "validate": "node scripts/validate-manifests.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1"
+  }
+}

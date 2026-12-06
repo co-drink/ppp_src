@@ -1,0 +1,72 @@
+name: refresh
+
+on:
+  schedule:
+    - cron: '0 */6 * * *' # 每 6 小时（UTC）
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ppp-fanmingming-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: npm
+          cache-dependency-path: l0/fanmingming/package-lock.json
+
+      - name: Install devDependencies
+        run: npm ci
+        working-directory: l0/fanmingming
+
+      - name: Test
+        run: npm test
+        working-directory: l0/fanmingming
+
+      - name: Validate committed dist
+        run: npm run validate
+        working-directory: l0/fanmingming
+
+      - name: Build (fetch upstream → compile → validate → write dist)
+        run: npm run build
+        working-directory: l0/fanmingming
+
+      - name: Validate refreshed dist
+        run: npm run validate
+        working-directory: l0/fanmingming
+
+      # 契约漂移告警：与 cloud-cottage/ppp 的 ppp-static.schema.json 对比。
+      # 漂移 → 输出 GitHub ::warning:: 并让本步失败，但 continue-on-error 只告警不阻断刷新。
+      - name: Schema drift check (warn only)
+        run: node scripts/check-schema-drift.mjs
+        working-directory: l0/fanmingming
+        env:
+          PPP_SCHEMA_UPSTREAM: https://raw.githubusercontent.com/cloud-cottage/ppp/main/docs/schemas/ppp-static.schema.json
+        continue-on-error: true
+
+      # 每个 run 步骤统一 working-directory: l0/fanmingming；git 的 pathspec 相对该目录，
+      # 因此 dist / dist/tv.json 都写仓内相对路径（git 从子目录执行同样有效）。
+      - name: Commit dist if changed
+        working-directory: l0/fanmingming
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git config user.name "ppp-fanmingming-bot"
+            git config user.email "ppp-fanmingming-bot@users.noreply.github.com"
+            git add dist/tv.json
+            git commit -m "chore(dist): 刷新上游直播源 [skip ci]"
+            git push
+            echo "dist 已刷新并提交"
+          else
+            echo "dist 无变化，跳过提交"
+          fi

@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ppp.nous.local/schemas/ppp-static.schema.json",
+  "title": "PPP Static Source (L0) v0.2",
+  "description": "L0 静态档：单份 JSON，自带 peer 身份、条目、内联详情与播放地址；next 指向下一页同构文档。定义见 docs/PPP.spec.md §4。",
+  "type": "object",
+  "required": ["ppp", "peer", "items"],
+  "properties": {
+    "ppp": {
+      "type": "string",
+      "pattern": "^0\\.[0-9]+$"
+    },
+    "peer": { "$ref": "#/$defs/peer" },
+    "categories": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/category" },
+      "default": []
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 500,
+      "items": { "$ref": "#/$defs/item" }
+    },
+    "next": {
+      "oneOf": [
+        { "type": "string", "minLength": 1, "maxLength": 2048 },
+        { "type": "null" }
+      ]
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "mirrors": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "pattern": "^https://",
+        "description": "同一份文档的等价镜像地址（绝对 https URL）；主地址为 jsDelivr，镜像仅作回退"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "httpUrl": {
+      "type": "string",
+      "pattern": "^https?://"
+    },
+    "headers": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$" },
+      "additionalProperties": { "type": "string", "maxLength": 2048 }
+    },
+    "peer": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "按 PPP §3.3 归一化后的 peerId"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "contentType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "vod"
+        },
+        "mature": { "type": "boolean", "default": false },
+        "description": { "type": "string", "maxLength": 1000 }
+      },
+      "additionalProperties": false
+    },
+    "category": {
+      "type": "object",
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 }
+      },
+      "additionalProperties": false
+    },
+    "transform": {
+      "type": "object",
+      "required": ["type", "key", "iv"],
+      "properties": {
+        "type": { "type": "string", "const": "aes-cbc" },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "UTF-8 字节的 Base64（非 hex）；解码后长度 16/24/32"
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 1,
+          "description": "UTF-8 字节的 Base64（非 hex）；解码后长度必须为 16"
+        },
+        "padding": { "type": "string", "enum": ["pkcs7"], "default": "pkcs7" }
+      },
+      "additionalProperties": false
+    },
+    "coverObject": {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": { "$ref": "#/$defs/httpUrl" },
+        "transform": { "$ref": "#/$defs/transform" }
+      },
+      "additionalProperties": false
+    },
+    "cover": {
+      "oneOf": [
+        { "$ref": "#/$defs/httpUrl" },
+        { "$ref": "#/$defs/coverObject" }
+      ]
+    },
+    "author": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatar": { "$ref": "#/$defs/cover" },
+        "followers": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "plays": { "type": "integer", "minimum": 0 },
+        "likes": { "type": "integer", "minimum": 0 },
+        "favorites": { "type": "integer", "minimum": 0 },
+        "comments": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "item": {
+      "type": "object",
+      "required": ["id", "title", "playlists"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\s/?#]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,15}$",
+          "default": "short"
+        },
+        "cover": { "$ref": "#/$defs/cover" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "tags": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "score": { "type": "number", "minimum": 0, "maximum": 10 },
+        "episodeCount": { "type": "integer", "minimum": 0 },
+        "totalEpisodes": { "type": "integer", "minimum": 0 },
+        "status": { "type": "string", "enum": ["ongoing", "finished"] },
+        "stats": { "$ref": "#/$defs/stats" },
+        "author": { "$ref": "#/$defs/author" },
+        "entryEpisodeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "categoryIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        },
+        "playlists": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/playlist" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "playlist": {
+      "type": "object",
+      "required": ["id", "episodes"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["main"], "default": "main" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "episodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5000,
+          "items": { "$ref": "#/$defs/episode" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "episode": {
+      "type": "object",
+      "required": ["id", "index", "urls"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "index": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "durationSec": { "type": "number", "exclusiveMinimum": 0 },
+        "urls": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/episodeUrl" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "episodeUrl": {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": { "$ref": "#/$defs/httpUrl" },
+        "kind": { "type": "string", "enum": ["media"], "default": "media" },
+        "format": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "default": "hls",
+          "description": "开放标签：hls / mp4 / dash"
+        },
+        "codec": {
+          "type": "string",
+          "enum": ["h264", "hevc"],
+          "default": "h264"
+        },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "headers": { "$ref": "#/$defs/headers" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
