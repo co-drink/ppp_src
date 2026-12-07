@@ -292,6 +292,43 @@ log('SEGMENT', `status=${segmentRes.status} content-type=${segmentRes.headers.ge
 assert.ok([200, 206].includes(segmentRes.status), `分片必须 200/206，实际 ${segmentRes.status}`);
 assert.ok(segmentBytes > 0, '分片字节必须 >0');
 
+// ── 7b. 多样本抽样：列表页前 3 条不同视频逐个取播放地址 ──────────────────────
+// 单条视频成功可能只是运气（上游对每个 vkey 独立掷形态，还会间歇返回空 body）。这里固定
+// 从列表页前 3 条不同视频各取一次，证明「真实条目普遍能出可用地址」而不是个别样本撞对了。
+const sampleItems = [];
+const sampleSeen = new Set();
+for (const item of page1.page.items) {
+  if (sampleItems.length >= 3) break;
+  if (sampleSeen.has(item.id)) continue;
+  sampleSeen.add(item.id);
+  sampleItems.push(item);
+}
+assert.equal(sampleItems.length, 3, `列表页至少要能取到 3 条不同视频，实际 ${sampleItems.length}`);
+
+const sampleFailures = [];
+for (const [index, item] of sampleItems.entries()) {
+  await sleep(300);
+  const started = Date.now();
+  try {
+    const sampled = await rt.playback({ peerId: peer.id, itemId: item.id, episodeId: '1' });
+    const sampleStreams = sampled.streams;
+    assert.ok(sampleStreams.length >= 1, 'streams 为空');
+    const sampleHost = new URL(sampleStreams[0].url).host;
+    assert.ok(sampleHost.startsWith('ev-h.'), `首条 host 不是 ev-h.*，实际 ${sampleHost}`);
+    log(`SAMPLE#${index + 1}`, `vkey=${item.id} streams=${sampleStreams.length} ` +
+      `档位=${sampleStreams.map(s => s.label).join(',')} host=${sampleHost} elapsed=${Date.now() - started}ms`);
+  } catch (error) {
+    sampleFailures.push({ vkey: item.id, code: error.code || 'UNKNOWN', message: error.message });
+    console.error(`SAMPLE#${index + 1} FAIL vkey=${item.id} code=${error.code} message=${error.message}`);
+  }
+}
+assert.equal(
+  sampleFailures.length,
+  0,
+  `多样本抽样失败：${sampleFailures.map(f => `${f.vkey}(${f.code})`).join(', ')}`,
+);
+log('SAMPLE OK', `3/3 条视频均给出 ev-h.* 流（${sampleItems.map(i => i.id).join(', ')}）`);
+
 // ── 8. 470/471/474 探针：改动签发 IP / 签名 → CDN 回锁定码 → 插件映射 CONTENT_LOCKED ──
 // 两套签名形态参数名不同（validfrom/ipa/hash 或 hdnea=st~exp~hmac），所以按可用参数逐条试；
 // 只要有一条回锁定码即可，且探针用的就是刚才验证过 200 的那条 master 地址。

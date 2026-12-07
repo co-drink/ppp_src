@@ -455,15 +455,104 @@ test('④e 连续只下发坏形态 ⇒ CONTENT_LOCKED，绝不把坏地址当 s
   console.log('PASS  只有坏形态 → CONTENT_LOCKED（坏地址不外泄）');
 });
 
-test('⑤ 捕获结构变化：播放页没有 HLS ⇒ UPSTREAM_CHANGED（重取无意义，立即上抛）', async () => {
-  // 404 页没有 flashvars，最贴近「上游改版后播放页没有 mediaDefinitions」。
+test('⑤ 播放页始终没有 HLS（半页/改版）⇒ 先重取，耗尽后才 UPSTREAM_CHANGED', async () => {
+  // 404 页没有 flashvars，最贴近「上游改版后播放页没有 mediaDefinitions」；
+  // 但单次「没 flashvars」也可能只是半页/风控页，必须先走重取预算，不能一次就判死刑。
   const { hg, calls } = makeHost({ handler: () => ({ data: notFound }) });
   await assert.rejects(
     () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
-    isPluginError('UPSTREAM_CHANGED'),
+    error => {
+      assert.equal(error.code, 'UPSTREAM_CHANGED');
+      assert.match(error.message, /尝试 7 次/);
+      assert.ok(error.detail && error.detail.attempts === 7);
+      return true;
+    },
   );
-  assert.equal(calls.length, 1, '结构错误不是形态问题，不该重取');
-  console.log('PASS  无 HLS → UPSTREAM_CHANGED');
+  assert.equal(calls.length, 7, '首次 + 最多 6 次重取；重取耗尽才报结构变更');
+  console.log('PASS  无 HLS → 重取耗尽 → UPSTREAM_CHANGED（带尝试次数）');
+});
+
+test('⑦ 首次返回空 body（bytes=0）⇒ 第二次返回好形态即成功（只取 2 次页）', async () => {
+  // 上游实测会间歇给 bytes=0；旧逻辑把它当 UPSTREAM_CHANGED 当场上抛，用户直接看不到地址。
+  let attempt = 0;
+  const { hg, calls } = makeHost({
+    handler: req => {
+      if (!req.url.includes('view_video.php')) return undefined;
+      attempt += 1;
+      return attempt === 1 ? { status: 200, data: '' } : { data: viewGood };
+    },
+  });
+  const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
+
+  assert.equal(calls.length, 2, `空 body 后应重取且只取 2 次页，实际 ${calls.length}`);
+  assert.equal(result.streams.length, 4);
+  for (const stream of result.streams) {
+    assert.ok(new URL(stream.url).host.startsWith('ev-h.'), `应拿到好形态：${stream.url}`);
+  }
+  const gap = calls[1].startedAt - calls[0].finishedAt;
+  assert.ok(gap >= 550, `重取间隔应 ≥600ms，实际 ${gap}ms`);
+  console.log('PASS  空 body ×1 → 重取 → 好形态（2 次取页，不再当成结构变更）');
+});
+
+test('⑧ 连续空 body ×7 ⇒ UPSTREAM_CHANGED，并且消息/detail 带次数、状态码、字节数', async () => {
+  const { hg, calls } = makeHost({ handler: () => ({ status: 200, data: '' }) });
+  await assert.rejects(
+    () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
+    error => {
+      assert.equal(error.code, 'UPSTREAM_CHANGED');
+      assert.match(error.message, /尝试 7 次/);
+      assert.match(error.message, /HTTP 200/);
+      assert.match(error.message, /0 字节/);
+      assert.ok(error.detail, '必须带 detail 诊断信息');
+      assert.equal(error.detail.attempts, 7);
+      assert.equal(error.detail.lastStatus, 200);
+      assert.equal(error.detail.lastBytes, 0);
+      assert.equal(error.detail.sawBadVariant, false);
+      return true;
+    },
+  );
+  assert.equal(calls.length, 7, '空 body 也计入同一份 6 次重取预算');
+  console.log('PASS  连续空 body ×7 → UPSTREAM_CHANGED（次数/状态/字节数齐全）');
+});
+
+test('⑨ 坏变体 ×2 + 空 body ×1 + 好形态 ⇒ 成功（两类失败共用同一份重取预算）', async () => {
+  let attempt = 0;
+  const { hg, calls } = makeHost({
+    handler: () => {
+      attempt += 1;
+      if (attempt === 1 || attempt === 2) return { data: viewDesktop }; // 坏形态
+      if (attempt === 3) return { status: 200, data: '' }; // 瞬时空 body
+      return { data: viewGood };
+    },
+  });
+  const result = await plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx);
+
+  assert.equal(calls.length, 4, `应第 4 次取页成功，实际 ${calls.length}`);
+  assert.equal(result.streams.length, 4);
+  for (const stream of result.streams) {
+    assert.ok(new URL(stream.url).host.startsWith('ev-h.'), `host 应 ev-h.*：${stream.url}`);
+    assert.ok(!/[?&]h=/.test(stream.url), `坏形态地址不得返回：${stream.url}`);
+  }
+  console.log('PASS  坏变体 ×2 + 空 body ×1 → 第 4 页好形态（预算共享）');
+});
+
+test('⑩ 空 body + 坏变体混合且耗尽 ⇒ CONTENT_LOCKED 优先（见过坏变体就不再报结构变更）', async () => {
+  let attempt = 0;
+  const { hg } = makeHost({
+    handler: () => {
+      attempt += 1;
+      return attempt === 1 ? { data: viewDesktop } : { status: 200, data: '' };
+    },
+  });
+  await assert.rejects(
+    () => plugin(hg).media.resolvePlayback({ mediaId: VKEY }, ctx),
+    error => {
+      assert.equal(error.code, 'CONTENT_LOCKED');
+      assert.match(error.message, /不可用的播放变体/);
+      return true;
+    },
+  );
+  console.log('PASS  坏变体 + 空 body 耗尽 → CONTENT_LOCKED');
 });
 
 test('⑥ 封面 http→https 升级（列表与详情）', async () => {

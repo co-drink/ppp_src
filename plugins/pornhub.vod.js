@@ -80,8 +80,12 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
  *    上游每次请求会随机下发两种签名形态（A/B，与 UA 无关）：
  *      · ev-h.* 主机 + validfrom/validto/ipa/hash —— 可播（200）；
  *      · hv-h.* 主机 + `?h=` 短签名 —— 本机实测恒 410。
- *    只抽到坏形态时**同一 UA 重取页面**（最多 4 次，间隔 600ms），
+ *    只抽到坏形态时**同一 UA 重取页面**（首次 + 最多 6 次重取，间隔 600ms），
  *    坏形态地址绝不交给用户（交出去点了播不出来）。
+ *    上游还会**间歇返回空 body**（实测 8 个样本里 1 个 bytes=0）：空 body / 过短
+ *    页面 / 无 flashvars 都是「这一次没拿到东西」，必须重取，不能当成上游结构
+ *    永久变更当场硬失败（否则一次抖动就让用户看不到地址）。结构真变的判定留到
+ *    重取预算耗尽之后，用 UPSTREAM_CHANGED + 诊断信息（次数 / 状态码 / 字节数）报告。
  * ⑦ 播放地址带 validfrom/validto/ipa/hash 签名，随时过期；**永不缓存地址**，
  *    列表缓存只存条目快照。
  */
@@ -111,6 +115,12 @@ const LIST_TIMEOUT_MS = 15000;
 const LIST_MAX_BYTES = 3 * 1024 * 1024; // 页面 1.4MB，留足余量
 const EMBED_MAX_BYTES = 1024 * 1024;
 const VIEW_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * 播放页「拿到了页面」的量级下限：真实页面 1.5–1.6MB，embed 也有 45–50KB。
+ * 低于 20KB 基本是空响应 / 风控半页，只能当瞬时失败重取，不能拿它下结构变更的判断。
+ * 注意这条只在**已经解析不出 HLS** 时用于归类失败，正常页面不受影响。
+ */
+const VIEW_MIN_BYTES = 20000;
 
 const SECTION_ID = 'asian';
 const SECTION_TITLE = 'Asian';
@@ -341,6 +351,17 @@ export default hg => {
   }
 
   const textOf = response => (typeof response.data === 'string' ? response.data : '');
+
+  /** 文本的 UTF-8 字节数（上游空 body 的诊断要用真实字节，不是字符数）。 */
+  function byteLengthOf(text) {
+    if (!text) return 0;
+    try {
+      if (typeof TextEncoder === 'function') return new TextEncoder().encode(text).length;
+    } catch {
+      /* 沙箱没有 TextEncoder 时退回字符数 */
+    }
+    return text.length;
+  }
 
   /** 统一取 HTML：宿主 http.fetch + 预算 + 取消信号；HTTP 错误按 §3.4 映射。 */
   async function fetchHtml(ctx, url, maximum, maxBytes, headers) {
@@ -590,7 +611,25 @@ export default hg => {
     return host.startsWith('hv-h.') || /[?&]h=/.test(text);
   }
 
-  /** 取一次播放页并解析 HLS；失败抛出，由 resolvePlayback 决定是否重取。 */
+  /**
+   * 播放页「本次没拿到可解析的东西」：统一构造成可重试错误。
+   *
+   * 上游会间歇返回 bytes=0 的空 body（实测 8 个样本里 1 个），也会给没有 flashvars
+   * 的半页/风控页。这些都和「上游永久改版」长得一模一样，单次出现时只能按瞬时失败
+   * 重取；真正的结构变更判定留给 resolvePlayback 在重取预算耗尽后做（UPSTREAM_CHANGED
+   * + 尝试次数 / 最后一次 HTTP 状态 / body 字节数 / 是否见过坏变体）。
+   *
+   * `info.reason` 是诊断分类，不参与错误码语义：
+   *   empty-body / short-body / no-flashvars / no-hls / http-status。
+   */
+  function playbackFailure(reason, message, info) {
+    const error = new hg.PluginError('UPSTREAM_CHANGED', message);
+    error.retryable = true; // 内部标记：重取循环据此继续，不会直接交给用户
+    error.info = { reason, status: info.status ?? null, bytes: info.bytes ?? null };
+    return error;
+  }
+
+  /** 取一次播放页并解析 HLS；失败都带 retryable / info，由 resolvePlayback 决定重取与收尾。 */
   async function playbackForm(ctx, vkey) {
     const response = await fetchHtml(
       ctx,
@@ -599,9 +638,17 @@ export default hg => {
       VIEW_MAX_BYTES,
       LIST_HEADERS,
     );
-    if (!response.ok) throw statusToError(hg, response.status);
-
     const html = textOf(response);
+    const bytes = byteLengthOf(html);
+
+    if (!response.ok) {
+      // HTTP 非 2xx 也是「这一次没取到」：计入重取预算，耗尽后按原映射上抛（410 等仍是 CONTENT_LOCKED）。
+      const error = statusToError(hg, response.status);
+      error.retryable = true;
+      error.info = { reason: 'http-status', status: response.status, bytes };
+      throw error;
+    }
+
     const flash = parseFlashvars(html);
     const data = flash.data || {};
     const definitions = Array.isArray(data.mediaDefinitions)
@@ -612,7 +659,13 @@ export default hg => {
 
     const streams = streamsOf(definitions, LIST_HEADERS);
     if (!streams.length) {
-      throw new hg.PluginError('UPSTREAM_CHANGED', 'Pornhub 播放页没有解析出 HLS 地址');
+      const reason =
+        bytes === 0 ? 'empty-body' : bytes < VIEW_MIN_BYTES ? 'short-body' : flash.raw ? 'no-hls' : 'no-flashvars';
+      throw playbackFailure(
+        reason,
+        `Pornhub 播放页本次没有可用结构（HTTP ${response.status}，body ${bytes} 字节，${reason}）`,
+        { status: response.status, bytes },
+      );
     }
     const durationSec = int(data.video_duration) || parseDuration(str(data.video_duration));
     const out = { streams };
@@ -621,15 +674,23 @@ export default hg => {
   }
 
   /**
-   * 按**播放变体形态**重取：上游每次请求随机下发好形态（ev-h/validfrom，可播）或
-   * 坏形态（hv-h/?h=，恒 410），与 UA 无关，换 UA 无用。只拿到坏形态时同一 UA 重取
-   * 页面（间隔 600ms，最多 6 次），仍只有坏形态就报 CONTENT_LOCKED —— 绝不把坏形态
-   * 地址当 streams 交给用户（那会让用户点了播不出来）。
+   * 按**播放变体形态 + 瞬时失败**重取：上游每次请求随机下发好形态（ev-h/validfrom，可播）
+   * 或坏形态（hv-h/?h=，恒 410），还会间歇给空 body。三者共用同一份重取预算
+   * （首次 + 最多 VARIANT_RETRY_MAX 次，间隔 600ms，遵守 ctx.deadline）：
+   *   · 拿到好形态 → 立即返回，坏形态地址绝不交给用户（交出去点了播不出来）；
+   *   · 只有坏形态 → CONTENT_LOCKED（文案不变）；
+   *   · 只有空/无结构响应 → UPSTREAM_CHANGED，消息与 detail 带尝试次数 / 最后 HTTP 状态 /
+   *     body 字节数 / 是否见过坏变体 —— 即「结构确实变了」，而不是一次抖动。
    */
   async function resolvePlayback(params, ctx) {
     const vkey = vkeyOf(params && params.mediaId);
-    let firstError = null;
+    const failures = [];
+    let attempts = 0;
     let sawBadVariant = false;
+    let lastStatus = null;
+    let lastBytes = null;
+    let lastHttpError = null;
+    let lastOtherError = null;
 
     for (let attempt = 0; attempt <= VARIANT_RETRY_MAX; attempt += 1) {
       if (attempt > 0) {
@@ -641,14 +702,26 @@ export default hg => {
         await sleep(VARIANT_RETRY_GAP_MS);
       }
 
+      attempts += 1;
       let page;
       try {
         page = await playbackForm(ctx, vkey);
       } catch (error) {
         if (isControlError(error)) throw error;
-        // 播放页结构变化（根本没有 HLS）重取也没用，直接上抛。
-        if (error && error.code === 'UPSTREAM_CHANGED') throw error;
-        firstError = firstError || error;
+        // 不可重试的错误（结构真变的确证）直接上抛；瞬时/可疑失败都计入预算继续重取。
+        if (error && error.retryable === false) throw error;
+        const info = (error && error.info) || {};
+        if (Number.isFinite(info.status)) lastStatus = info.status;
+        if (Number.isFinite(info.bytes)) lastBytes = info.bytes;
+        failures.push({
+          code: error && error.code,
+          status: info.status ?? null,
+          bytes: info.bytes ?? null,
+          reason: info.reason || 'error',
+        });
+        if (info.reason === 'http-status') lastHttpError = error;
+        // 网络层等非重取标记的错误单独留一份（可重试的解析失败只影响最终的结构判定）。
+        else if (!error || error.retryable !== true) lastOtherError = lastOtherError || error;
         continue;
       }
 
@@ -660,16 +733,41 @@ export default hg => {
         return out;
       }
       sawBadVariant = true;
+      failures.push({ code: null, status: 200, bytes: null, reason: 'bad-variant' });
     }
 
+    // ── 预算耗尽：按证据给最终错误 ──
+    // 1) 见过坏变体：与旧行为一致，CONTENT_LOCKED（文案不变）。
     if (sawBadVariant) {
       throw new hg.PluginError(
         'CONTENT_LOCKED',
         '上游当前只下发了不可用的播放变体（?h= 型），请稍后重试',
       );
     }
-    if (firstError) throw firstError;
-    throw new hg.PluginError('CONTENT_LOCKED', '上游当前只下发了不可用的播放变体（?h= 型），请稍后重试');
+    // 2) 期间有过 HTTP 非 2xx：保留原映射（410/470/471/474 → CONTENT_LOCKED 等）。
+    if (lastHttpError) throw lastHttpError;
+    // 3) 网络层错误（NETWORK 等）：原样上抛，别包装成结构变更。
+    if (lastOtherError) throw lastOtherError;
+
+    // 4) 全程都是「拿到了响应但解析不出任何视频字段」⇒ 结构真变。
+    const structural =
+      failures.length > 0 &&
+      failures.every(failure => failure.reason === 'no-flashvars' || failure.reason === 'no-hls');
+    const detail = {
+      attempts,
+      lastStatus,
+      lastBytes: lastBytes ?? 0,
+      sawBadVariant,
+      structural,
+    };
+    const error = new hg.PluginError(
+      'UPSTREAM_CHANGED',
+      `Pornhub 播放页连续 ${attempts} 次没有返回可解析的播放结构` +
+        `（尝试 ${attempts} 次，最后一次 HTTP ${lastStatus ?? '无响应'}，` +
+        `body ${detail.lastBytes} 字节，未见坏变体）`,
+    );
+    error.detail = detail;
+    throw error;
   }
 
   const media = { getDetail, resolvePlayback };

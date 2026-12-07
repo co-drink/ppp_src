@@ -7,7 +7,7 @@ PPP 多源仓：**L1 插件源（仓根，单文件 ES 模块）+ L0 静态档�
 | # | 源 | 类型 | peerId | 清单（订阅入口） | 插件产物 | 能力 | 内容与已知限制 | 评级 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | bilibili | L1 插件 | `bilibili.vod@1.0.0` | `bilibili.json` | `plugins/bilibili.vod.js`（22070B） | home / catalog / detail / media | 哔哩哔哩排行榜与分区、视频详情与分 P、免登录 720P MP4；**无搜索** | `mature:false`（未分级） |
-| 2 | pornhub | L1 插件 | `pornhub.vod@1.0.0` | `pornhub.json` | `plugins/pornhub.vod.js`（28234B） | home / catalog / detail / media | Asian 单列表分页（`/video?c=1`）、HLS 最多 4 档（随视频而变）；播放地址签名、每次现取；分类入口（catalog）只暴露一条 `all`，与 home 1 区是同一张列表 | **NC-17**（`mature:true`） |
+| 2 | pornhub | L1 插件 | `pornhub.vod@1.0.0` | `pornhub.json` | `plugins/pornhub.vod.js`（33311B） | home / catalog / detail / media | Asian 单列表分页（`/video?c=1`）、HLS 最多 4 档（随视频而变）；播放地址签名、每次现取；分类入口（catalog）只暴露一条 `all`，与 home 1 区是同一张列表 | **NC-17**（`mature:true`） |
 | 3 | 91porna | L1 插件 | `91porna.vod@1.0.0` | `91porna.json` | `plugins/91porna.vod.js`（28828B） | home / catalog / search / detail / media | AI 短剧 `/ai` + 短视频 `/melonshort/` 两区、子类与排序、搜索、选集；itemId 用 `ai:` / `ms:` 前缀；HLS+AES-128 | **NC-17**（`mature:true`） |
 | 4 | fanmingming | L0 静态档 | `fanmingming-iptv` | `lv0/fanmingming/dist/tv.json` | 无（静态 JSON，82 条 items / 4 个分类） | live | fanmingming/live 的 IPv6 IPTV 线路表，每 6 小时刷新 | `mature:false`（未分级） |
 
