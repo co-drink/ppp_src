@@ -151,7 +151,7 @@ test('catalog.getCategories 同步返回裸数组（不是 Promise、不用 item
   assert.ok(ids.includes('music'));
   for (const category of categories) {
     assert.equal(typeof category.label, 'string');
-    assert.deepEqual(category.sorts, [{ id: 'all', label: '排行' }]);
+    assert.deepEqual(category.sorts, [{ id: 'new', label: '排行' }]);
   }
   console.log('PASS  getCategories 同步裸数组 ·', categories.length, '个分区');
 });

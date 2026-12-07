@@ -255,7 +255,7 @@ test('catalog：单一 Asian 分类（1 条 all）+ 缺省 categoryId 正常出�
   assert.equal(categories.length, 1, `只应有 1 条分类，实际 ${categories.length}`);
   assert.equal(categories[0].id, 'all');
   assert.equal(categories[0].label, 'Asian');
-  assert.deepEqual(categories[0].sorts, [{ id: 'all', label: '最新' }]);
+  assert.deepEqual(categories[0].sorts, [{ id: 'new', label: '最新' }]);
   assert.equal(calls.length, 0, '分类是静态的，零请求');
 
   for (const params of [{}, { categoryId: 'all' }, { categoryId: '' }, { categoryId: null }]) {

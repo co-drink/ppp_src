@@ -254,12 +254,12 @@ test('④ catalog.getCategories：同步返回裸数组、子类与排序齐备'
   }
   for (const category of categories) {
     assert.ok(category.label.length > 0);
-    assert.deepEqual(category.sorts.map(sort => sort.id), ['newest', 'hot']);
+    assert.deepEqual(category.sorts.map(sort => sort.id), ['new', 'hot'], '排序词表必须对齐客户端 new/hot');
   }
-  console.log(`PASS  ${categories.length} 个分类 · 每项 sorts=newest/hot`);
+  console.log(`PASS  ${categories.length} 个分类 · 每项 sorts=new/hot`);
 });
 
-test('④b catalog.list：分类/排序路由、非法入参', async () => {
+test('④b catalog.list：分类路由、未知分类 NOT_FOUND', async () => {
   const cases = [
     [{ categoryId: 'ai', sort: 'hot' }, /^https:\/\/91porna\.com\/ai\?sort=hot$/],
     [{ categoryId: 'ai', cursor: '{"page":2}' }, /^https:\/\/91porna\.com\/ai\/page\/2$/],
@@ -276,6 +276,7 @@ test('④b catalog.list：分类/排序路由、非法入参', async () => {
     assert.ok(page.next, '非末页必须给游标');
   }
 
+  // 分类是内容寻址，未知值仍必须 NOT_FOUND（且零请求）。
   const zero = makeHost();
   await assert.rejects(
     () => plugin(zero.hg).catalog.list({ categoryId: 'nope' }, ctx),
@@ -285,12 +286,46 @@ test('④b catalog.list：分类/排序路由、非法入参', async () => {
       return true;
     },
   );
-  await assert.rejects(
-    () => plugin(zero.hg).catalog.list({ categoryId: 'ai', sort: 'trending' }, ctx),
-    isPluginError('INVALID_ARGUMENT'),
-  );
   assert.equal(zero.calls.length, 0);
-  console.log('PASS  catalog.list 路由与入参校验');
+  console.log('PASS  catalog.list 路由 · 未知分类 NOT_FOUND 零请求');
+});
+
+/**
+ * 契约回归：客户端排序词表是 new / hot / name，历史上源端只认 newest、遇到 'new'/'name' 直接
+ * INVALID_ARGUMENT 击杀整页（4ms 本地校验，整页挂掉）。排序是 UI 偏好，必须宽容回退。
+ */
+test('④d catalog.list：排序词表宽容（new/newest/hot/name/garbage/缺失 均不抛错）', async () => {
+  // new 系列与未知值一律回退 /ai；hot 系列走 /ai?sort=hot。
+  const sortCases = [
+    ['new', 'new', /^https:\/\/91porna\.com\/ai$/],
+    ['newest', 'new', /^https:\/\/91porna\.com\/ai$/],
+    ['latest', 'new', /^https:\/\/91porna\.com\/ai$/],
+    ['name', 'new', /^https:\/\/91porna\.com\/ai$/],
+    ['garbage', 'new', /^https:\/\/91porna\.com\/ai$/],
+    [null, 'new', /^https:\/\/91porna\.com\/ai$/],
+    ['', 'new', /^https:\/\/91porna\.com\/ai$/],
+    ['hot', 'hot', /^https:\/\/91porna\.com\/ai\?sort=hot$/],
+    ['popular', 'hot', /^https:\/\/91porna\.com\/ai\?sort=hot$/],
+  ];
+  for (const [input, expected, pattern] of sortCases) {
+    const { hg, calls } = makeHost();
+    const page = await plugin(hg).catalog.list({ categoryId: 'ai', sort: input }, ctx);
+    assert.match(calls[0].url, pattern, `sort=${JSON.stringify(input)} 路由不对`);
+    assert.equal(page.sort, expected, `sort=${JSON.stringify(input)} 应归一为 ${expected}`);
+    assert.equal(page.items.length, 20);
+  }
+  // 缺失 sort 也要按 new 出页。
+  const missing = makeHost();
+  const missingPage = await plugin(missing.hg).catalog.list({ categoryId: 'ai' }, ctx);
+  assert.match(missing.calls[0].url, /^https:\/\/91porna\.com\/ai$/);
+  assert.equal(missingPage.sort, 'new');
+
+  // 子类上同样宽容（不必对每个分类重复，但主路径 + 一个子类各验一次）。
+  const sub = makeHost();
+  const subPage = await plugin(sub.hg).catalog.list({ categoryId: 'ms/fancha', sort: 'name' }, ctx);
+  assert.match(sub.calls[0].url, /^https:\/\/91porna\.com\/melonshort\/fancha\/$/);
+  assert.equal(subPage.sort, 'new');
+  console.log('PASS  排序词表 new/newest/latest/name/garbage/缺失/hot/popular 全宽容，无 INVALID_ARGUMENT');
 });
 
 /**

@@ -120,10 +120,11 @@ const HOME_ITEM_LIMIT = 20;
  * catalog 能力：本源自始至终只有一张列表（`/video?c=1`），所以分类面只暴露**一个**
  * `all`（label 用 Asian）——它和 home 的 1 区是同一张列表、同一套解析与同一份缓存，
  * 只是给 App 的分类页换个入口。App 分类页首屏不带 categoryId（runtime 会补成 'all'）。
+ * 排序不参与路由，声明直接用客户端词表的 `new`（一律出最新）。
  */
 const CATEGORY_ID = 'all';
 const CATEGORY_LABEL = 'Asian';
-const CATEGORY_SORTS = [{ id: 'all', label: '最新' }];
+const CATEGORY_SORTS = [{ id: 'new', label: '最新' }];
 
 const LIST_CACHE_KEY = 'pornhub:list:v1:';
 const LIST_CACHE_TTL_SEC = 600; // ≤600s，只存条目快照

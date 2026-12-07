@@ -87,7 +87,8 @@ const SECTIONS = [
 const HOME_SECTION_IDS = ['all', 'douga', 'music', 'game'];
 const SECTION_ITEM_LIMIT = 20;
 const RANKING_LIMIT = 100;
-const SORTS = [{ id: 'all', label: '排行' }];
+/** 榜单不区分排序，声明用客户端词表的 `new`（App 的 SortKey 不认 'all'）。 */
+const SORTS = [{ id: 'new', label: '排行' }];
 
 /** 分区之间的串行间隔（120–200ms 区间取中值），避免并发触发风控。 */
 const SECTION_GAP_MS = 160;

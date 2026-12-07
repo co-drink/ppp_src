@@ -166,6 +166,14 @@ for (const category of categories.categories.slice(0, 2)) {
     `next=${page.page.next ?? 'null'} 首条=${page.page.items[0].id}`);
 }
 
+// 客户端真实排序词表（LunaBox SortKey = new | hot | name）：三种都必须出页，绝不 INVALID_ARGUMENT。
+for (const s of ['new', 'hot', 'name']) {
+  await sleep(200);
+  const r = await rt.catalog({ peerId: peer.id, categoryId: 'all', sort: s });
+  assert.ok(r.page.items.length >= 1, `sort=${s} 必须出页`);
+  log(`CATALOG(all@${s})`, `items=${r.page.items.length} next=${r.page.next ?? 'null'}`);
+}
+
 // 未知类别仍必须 NOT_FOUND（放在最后，避免无谓的失败计数堆在熔断器上）。
 await sleep(200);
 await assert.rejects(

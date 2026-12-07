@@ -135,8 +135,12 @@ const SECTIONS = [
   { id: 'short', title: '短视频', kind: 'short', path: '/melonshort/' },
 ];
 
+/**
+ * 排序词表以客户端为准（LunaBox `SortKey` = new | hot | name）。排序是 UI 偏好、不是内容寻址，
+ * 所以 listCatalog 对任何未知值都宽容回退（见 normalizeSort），绝不因 sort 击杀整页。
+ */
 const SORTS = [
-  { id: 'newest', label: '最新' },
+  { id: 'new', label: '最新' },
   { id: 'hot', label: '最热' },
 ];
 
@@ -447,7 +451,7 @@ export default hg => {
     for (let i = 0; i < SECTIONS.length; i += 1) {
       if (i > 0) await sleep(PAGE_GAP_MS);
       const section = SECTIONS[i];
-      const { items } = await loadPage(ctx, section.kind, section.path, 1, 'newest');
+      const { items } = await loadPage(ctx, section.kind, section.path, 1, 'new');
       const slice = items.slice(0, HOME_ITEM_LIMIT);
       if (!slice.length) {
         throw new hg.PluginError('UPSTREAM_CHANGED', `91porna 分区 ${section.id} 没有可展示的条目`);
@@ -462,7 +466,7 @@ export default hg => {
     const section = sectionById(sectionId);
     if (!section) throw new hg.PluginError('NOT_FOUND', '未知分区');
     const page = pageOfCursor(params && params.cursor);
-    const { items, end } = await loadPage(ctx, section.kind, section.path, page, 'newest');
+    const { items, end } = await loadPage(ctx, section.kind, section.path, page, 'new');
     return { sectionId: section.id, items, next: nextOf(page, items, end) };
   }
 
@@ -480,6 +484,19 @@ export default hg => {
   }
 
   /**
+   * 排序归一：客户端词表是 new / hot / name，本源只认真实有效的两档。
+   * 别名（newest / latest / popular / top / week）归一；`name` 或任何未知值（含乱值）
+   * 一律回退 `new` —— 排序只是 UI 偏好，**绝不用 INVALID_ARGUMENT 击杀整页**。
+   */
+  function normalizeSort(value) {
+    const raw = str(value);
+    if (!raw) return 'new';
+    const sort = raw.toLowerCase();
+    if (sort === 'hot' || sort === 'popular' || sort === 'top' || sort === 'week') return 'hot';
+    return 'new';
+  }
+
+  /**
    * 宿主 `runtime.catalog()` 把缺省 categoryId 镇定为 'all'（App 分类页首屏就不带 categoryId），
    * 所以缺省 / 'all' / '' 一律等同短剧主列表 'ai'（`/ai`，sort=hot 时 `/ai?sort=hot`）。
    * 注意**不要**在 getCategories 里插一个 'all' 项：App 的分类 tab 就是按 categories 渲染的，
@@ -490,10 +507,7 @@ export default hg => {
     const categoryId = !requested || requested === 'all' ? 'ai' : requested;
     const category = categoryById(categoryId);
     if (!category) throw new hg.PluginError('NOT_FOUND', `未知分类：${requested}`);
-    const sort = str(params && params.sort) || 'newest';
-    if (!SORTS.some(entry => entry.id === sort)) {
-      throw new hg.PluginError('INVALID_ARGUMENT', '无效的排序方式');
-    }
+    const sort = normalizeSort(params && params.sort);
     const page = pageOfCursor(params && params.cursor);
     const { items, end } = await loadPage(ctx, category.kind, category.path, page, sort);
     return { categoryId: category.id, sort, items, next: nextOf(page, items, end) };
