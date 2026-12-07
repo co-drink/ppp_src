@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * 真实 E2E（硬验收）：用 PPP Runtime 加载 pornhub 插件，依次跑
- *   preview → import → home → listSection(page2) → detail → playback → 分片拉取 → 470/471/474 探针
+ *   preview → import → home → categories / catalog（App 分类页真实路径，不带 categoryId）
+ *   → listSection(page2) → detail → playback → 分片拉取 → 470/471/474 探针
  *
  * fetchImpl 只拦 manifest / plugin 两个 URL（本地文件内容），其余全部透传真实 fetch，
  * 所以 home / detail / playback 打的都是 www.pornhub.com 的真实页面。
@@ -130,6 +131,51 @@ log('HOME', `sections=${home.sections.length} id=${section.id} title=${section.t
 const firstItem = section.items[0];
 assert.match(firstItem.urn, /^ppp:\/\//);
 console.log(`          · 首条 ${firstItem.urn} ${firstItem.title}`);
+
+// ── 3b. App 分类页的真实调用路径：categories → catalog（不带 categoryId）──────────
+// App 分类页首屏就是 `rt.catalog({ peerId })`，runtime 会把缺省 categoryId 镇定为 'all'。
+// 本源码只有一张 Asian 列表，所以分类面只有 1 条 all，且与 home 的 1 区共用解析与缓存。
+const categories = await rt.categories({ peerId: peer.id });
+assert.ok(categories.categories.length >= 1, `分类数应 ≥1，实际 ${categories.categories.length}`);
+const categoryIds = categories.categories.map(category => category.id);
+log('CATEGORIES', `count=${categories.categories.length} ids=${categoryIds.join(',')}`);
+assert.equal(categories.categories.length, 1, `应只有 1 条分类，实际 ${categories.categories.length}`);
+assert.equal(categories.categories[0].id, 'all');
+
+const catalogAll = await rt.catalog({ peerId: peer.id });
+assert.ok(catalogAll.page.items.length >= 1, 'catalog 不带 categoryId 必须出页');
+assert.ok(catalogAll.page.next, 'catalog 第 1 页必须给出游标');
+log('CATALOG(all)', `items=${catalogAll.page.items.length} next=${catalogAll.page.next}`);
+
+await sleep(200);
+const catalogPage2 = await rt.catalog({ peerId: peer.id, cursor: catalogAll.page.next });
+assert.ok(catalogPage2.page.items.length >= 1, 'catalog 第 2 页不能为空');
+const catalogIds1 = new Set(catalogAll.page.items.map(item => item.id));
+const catalogFresh = catalogPage2.page.items.filter(item => !catalogIds1.has(item.id));
+assert.ok(catalogFresh.length > 0, 'catalog 第 2 页应包含与第 1 页不同的条目');
+log('CATALOG(second page)', `items=${catalogPage2.page.items.length} 新条目=${catalogFresh.length} ` +
+  `next=${catalogPage2.page.next ?? 'null'}`);
+
+// 每个真实类别各取一页（本源头只有 1 条 all，最多取前 2 条以防将来加分类）。
+for (const category of categories.categories.slice(0, 2)) {
+  await sleep(200);
+  const sort = category.sorts && category.sorts[0] ? category.sorts[0].id : undefined;
+  const page = await rt.catalog({ peerId: peer.id, categoryId: category.id, sort });
+  assert.ok(page.page.items.length >= 1, `分类 ${category.id} 第 1 页不能为空`);
+  log(`CATALOG(${category.id}#p1)`, `items=${page.page.items.length} sort=${sort ?? '-'} ` +
+    `next=${page.page.next ?? 'null'} 首条=${page.page.items[0].id}`);
+}
+
+// 未知类别仍必须 NOT_FOUND（放在最后，避免无谓的失败计数堆在熔断器上）。
+await sleep(200);
+await assert.rejects(
+  () => rt.catalog({ peerId: peer.id, categoryId: 'nope-xyz' }),
+  error => {
+    assert.equal(error.code, 'NOT_FOUND', `未知类别应 NOT_FOUND，实际 ${error.code}：${error.message}`);
+    log('CATALOG(nope)', `NOT_FOUND ${error.message}`);
+    return true;
+  },
+);
 
 // ── 4. listSection：第 1 页拿游标，第 2 页必须拉到不同条目 ────────────────────
 const page1 = await rt.listSection('asian', null, { peerId: peer.id });

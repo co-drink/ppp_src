@@ -279,7 +279,11 @@ test('④b catalog.list：分类/排序路由、非法入参', async () => {
   const zero = makeHost();
   await assert.rejects(
     () => plugin(zero.hg).catalog.list({ categoryId: 'nope' }, ctx),
-    isPluginError('NOT_FOUND'),
+    error => {
+      assert.equal(error.code, 'NOT_FOUND');
+      assert.match(error.message, /nope/, '未知分类的报错必须带上原 id');
+      return true;
+    },
   );
   await assert.rejects(
     () => plugin(zero.hg).catalog.list({ categoryId: 'ai', sort: 'trending' }, ctx),
@@ -287,6 +291,36 @@ test('④b catalog.list：分类/排序路由、非法入参', async () => {
   );
   assert.equal(zero.calls.length, 0);
   console.log('PASS  catalog.list 路由与入参校验');
+});
+
+/**
+ * App 分类页首屏就是 `rt.catalog({ peerId })`（不带 categoryId），runtime 会把缺省值补成
+ * 'all'；这里把三条真实调用路径都覆盖：缺省 / 'all' / ''，一律等同短剧主列表 'ai'。
+ */
+test('④c catalog.list：缺省 / all / 空 categoryId 等同 ai（App 首屏路径）', async () => {
+  const cases = [
+    [{}, /^https:\/\/91porna\.com\/ai$/],
+    [{ categoryId: null }, /^https:\/\/91porna\.com\/ai$/],
+    [{ categoryId: 'all' }, /^https:\/\/91porna\.com\/ai$/],
+    [{ categoryId: '' }, /^https:\/\/91porna\.com\/ai$/],
+    [{ categoryId: '  ' }, /^https:\/\/91porna\.com\/ai$/],
+    [{ categoryId: 'all', sort: 'hot' }, /^https:\/\/91porna\.com\/ai\?sort=hot$/],
+    [{ categoryId: 'all', cursor: '{"page":2}' }, /^https:\/\/91porna\.com\/ai\/page\/2$/],
+  ];
+  for (const [params, pattern] of cases) {
+    const { hg, calls } = makeHost();
+    const page = await plugin(hg).catalog.list(params, ctx);
+    assert.match(calls[0].url, pattern, `params=${JSON.stringify(params)}`);
+    assert.equal(page.categoryId, 'ai', '缺省分类归一成 ai');
+    assert.equal(page.items.length, 20);
+    assert.ok(page.items.every(item => item.id.startsWith('ai:')), '缺省分类必须是短剧');
+    assert.ok(page.next, '非末页必须给游标');
+  }
+
+  // 缺省分支不得把 'all' 塞进 categories（App 按 categories 渲染 tab，多一项就是重复 tab）。
+  const ids = plugin(makeHost().hg).catalog.getCategories().map(category => category.id);
+  assert.ok(!ids.includes('all'), `categories 不该含 all：${ids.join(',')}`);
+  console.log(`PASS  缺省/all/'' ⇒ ai · categories 仍 ${ids.length} 项且无 all`);
 });
 
 test('⑤ search：单页 20 条、next 恒 null；空结果与改版区分', async () => {

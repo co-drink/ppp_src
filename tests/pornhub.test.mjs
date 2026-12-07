@@ -107,7 +107,7 @@ const isPluginError = code => error => {
   return true;
 };
 
-test('meta 与工厂：mature 源，仅 home / media 两个能力', () => {
+test('meta 与工厂：mature 源，home / catalog / media 三个能力', () => {
   assert.equal(module_.meta.id, 'pornhub.vod');
   assert.equal(module_.meta.name, 'Pornhub');
   assert.equal(module_.meta.version, '1.0.0');
@@ -122,10 +122,12 @@ test('meta 与工厂：mature 源，仅 home / media 两个能力', () => {
   assert.ok(exported.media && typeof exported.media === 'object');
   assert.equal(typeof exported.home.getSections, 'function');
   assert.equal(typeof exported.home.listSection, 'function');
+  assert.ok(exported.catalog && typeof exported.catalog === 'object', '必须有 catalog（App 分类页要用）');
+  assert.equal(typeof exported.catalog.getCategories, 'function');
+  assert.equal(typeof exported.catalog.list, 'function');
   assert.equal(typeof exported.media.getDetail, 'function');
   assert.equal(typeof exported.media.resolvePlayback, 'function');
   assert.equal(exported.search, undefined, '不提供搜索');
-  assert.equal(exported.catalog, undefined, '不提供 catalog（唯一列表走 home）');
   console.log('PASS  meta 与工厂能力面');
 });
 
@@ -238,6 +240,64 @@ test('列表缓存：同页命中零请求、TTL ≤600s、只存条目快照', 
     assert.ok(!json.includes('"url"'), '缓存只存条目快照');
   }
   console.log(`PASS  列表缓存 ${hg.storage._map.size} 页 · 命中零请求 · 无播放地址`);
+});
+
+/**
+ * App 分类页走的是 `rt.categories()` + `rt.catalog({ peerId })`（不带 categoryId，runtime
+ * 会补成 'all'）。本源自始至终只有一张列表，所以分类面只有 1 条 all，且与 home 共用解析与缓存。
+ */
+test('catalog：单一 Asian 分类（1 条 all）+ 缺省 categoryId 正常出页', async () => {
+  const { hg, calls } = makeHost();
+  const api = plugin(hg);
+
+  const categories = api.catalog.getCategories();
+  assert.ok(Array.isArray(categories), '必须同步返回裸数组（不包 {items}）');
+  assert.equal(categories.length, 1, `只应有 1 条分类，实际 ${categories.length}`);
+  assert.equal(categories[0].id, 'all');
+  assert.equal(categories[0].label, 'Asian');
+  assert.deepEqual(categories[0].sorts, [{ id: 'all', label: '最新' }]);
+  assert.equal(calls.length, 0, '分类是静态的，零请求');
+
+  for (const params of [{}, { categoryId: 'all' }, { categoryId: '' }, { categoryId: null }]) {
+    const page = await api.catalog.list(params, ctx);
+    assert.equal(page.categoryId, 'all', `params=${JSON.stringify(params)}`);
+    assert.equal(page.items.length, 30, '第 1 页 = 主网格 30 条');
+    assert.deepEqual(JSON.parse(page.next), { page: 2 });
+    assert.ok(page.items.every(item => item.type === 'video'));
+  }
+  assert.equal(calls.length, 1, '四个等价入参共用同一页缓存（同一张列表）');
+  assert.match(calls[0].url, /^https:\/\/www\.pornhub\.com\/video\?c=1$/);
+
+  // 游标仍是不透明 JSON {"page":N}，第 2 页打的是同一列表的 page=2。
+  const page2 = await api.catalog.list({ categoryId: 'all', cursor: '{"page":2}' }, ctx);
+  assert.equal(page2.items.length, 30);
+  assert.deepEqual(JSON.parse(page2.next), { page: 3 });
+  assert.match(calls[1].url, /^https:\/\/www\.pornhub\.com\/video\?c=1&page=2$/);
+
+  // 未知分类 ⇒ NOT_FOUND 且零请求（不许拿单一列表冒充任意分类）。
+  const zero = makeHost();
+  await assert.rejects(
+    () => plugin(zero.hg).catalog.list({ categoryId: 'nope' }, ctx),
+    error => {
+      assert.equal(error.code, 'NOT_FOUND');
+      assert.match(error.message, /nope/);
+      return true;
+    },
+  );
+  assert.equal(zero.calls.length, 0);
+  console.log("PASS  catalog 单条 all · 缺省/空/all 等价 · 未知分类零请求");
+});
+
+test('catalog：末页判定与 home 一致（无 #videoCategory 容器 ⇒ next:null）', async () => {
+  for (const status of [404, 200]) {
+    const { hg } = makeHost({
+      handler: req => (req.url.includes('/video?c=1') ? { status, data: notFound } : undefined),
+    });
+    const page = await plugin(hg).catalog.list({ categoryId: 'all', cursor: '{"page":9999}' }, ctx);
+    assert.equal(page.items.length, 0, `status=${status} 时不应有条目`);
+    assert.equal(page.next, null, `status=${status} 时必须 next:null`);
+  }
+  console.log('PASS  catalog 无容器 ⇒ next:null（404 / 200 两种）');
 });
 
 test('③ 详情：embed 字段与单集结构', async () => {

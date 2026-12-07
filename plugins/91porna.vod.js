@@ -479,10 +479,17 @@ export default hg => {
     }));
   }
 
+  /**
+   * 宿主 `runtime.catalog()` 把缺省 categoryId 镇定为 'all'（App 分类页首屏就不带 categoryId），
+   * 所以缺省 / 'all' / '' 一律等同短剧主列表 'ai'（`/ai`，sort=hot 时 `/ai?sort=hot`）。
+   * 注意**不要**在 getCategories 里插一个 'all' 项：App 的分类 tab 就是按 categories 渲染的，
+   * 多一项会多一个语义重复的 tab。
+   */
   async function listCatalog(params, ctx) {
-    const categoryId = str(params && params.categoryId);
+    const requested = str(params && params.categoryId);
+    const categoryId = !requested || requested === 'all' ? 'ai' : requested;
     const category = categoryById(categoryId);
-    if (!category) throw new hg.PluginError('NOT_FOUND', '未知分类');
+    if (!category) throw new hg.PluginError('NOT_FOUND', `未知分类：${requested}`);
     const sort = str(params && params.sort) || 'newest';
     if (!SORTS.some(entry => entry.id === sort)) {
       throw new hg.PluginError('INVALID_ARGUMENT', '无效的排序方式');

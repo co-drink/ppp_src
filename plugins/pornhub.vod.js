@@ -61,6 +61,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
  * plugins/pornhub.vod.js（零 import / 零 require）。
  *
  * 唯一列表 = Asian（https://www.pornhub.com/video?c=1），游标分页。
+ * 它同时挂两个入口：home 的 1 区，以及 catalog 的单一分类 `all`（分类入口只暴露这一张
+ * Asian 列表，供 App 分类页使用；两者共用同一套解析与同一份列表缓存）。
  *
  * 实测要点（全部来自真实抓取，不是猜的）：
  * ① 列表页约 1.4MB，整页有 34 个 `data-video-vkey`，其中 4 个来自页头下拉菜单
@@ -96,7 +98,7 @@ export const meta = {
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   },
   description:
-    'Pornhub Asian 单列表：分页浏览、视频详情、HLS 多档（最多 4 档：720P/1080P/480P/240P，随视频而变，按可用档位给全）。播放地址带时效，由插件每次现取，不提供搜索。',
+    'Pornhub Asian 单列表：分页浏览、视频详情、HLS 多档（最多 4 档：720P/1080P/480P/240P，随视频而变，按可用档位给全）。分类入口只暴露单一 Asian 列表（home 1 区与 catalog 的 all 是同一张 `/video?c=1`）。播放地址带时效，由插件每次现取，不提供搜索。',
 };
 
 const BASE = 'https://www.pornhub.com';
@@ -113,6 +115,15 @@ const VIEW_MAX_BYTES = 4 * 1024 * 1024;
 const SECTION_ID = 'asian';
 const SECTION_TITLE = 'Asian';
 const HOME_ITEM_LIMIT = 20;
+
+/**
+ * catalog 能力：本源自始至终只有一张列表（`/video?c=1`），所以分类面只暴露**一个**
+ * `all`（label 用 Asian）——它和 home 的 1 区是同一张列表、同一套解析与同一份缓存，
+ * 只是给 App 的分类页换个入口。App 分类页首屏不带 categoryId（runtime 会补成 'all'）。
+ */
+const CATEGORY_ID = 'all';
+const CATEGORY_LABEL = 'Asian';
+const CATEGORY_SORTS = [{ id: 'all', label: '最新' }];
 
 const LIST_CACHE_KEY = 'pornhub:list:v1:';
 const LIST_CACHE_TTL_SEC = 600; // ≤600s，只存条目快照
@@ -447,6 +458,37 @@ export default hg => {
 
   const home = { getSections, listSection };
 
+  /* ───────── 能力：catalog（单一 Asian 分类） ───────── */
+
+  /** 同步返回裸数组（PPP §5.9：不得用 {items} 包装）。只有一条 all。 */
+  function getCategories() {
+    return [
+      {
+        id: CATEGORY_ID,
+        label: CATEGORY_LABEL,
+        sorts: CATEGORY_SORTS.map(sort => ({ id: sort.id, label: sort.label })),
+      },
+    ];
+  }
+
+  /**
+   * 分类列表 = 同一张 `/video?c=1` 列表（复用 loadPage 的解析、末页判定与缓存）。
+   * `undefined` / `''` / `'all'` 都落到这条唯一列表；其它 id 一律 NOT_FOUND。
+   */
+  async function listCatalog(params, ctx) {
+    const requested = str(params && params.categoryId);
+    if (requested && requested !== CATEGORY_ID) {
+      throw new hg.PluginError('NOT_FOUND', `未知分类：${requested}`);
+    }
+    const page = pageOfCursor(params && params.cursor);
+    const { items, end } = await loadPage(ctx, page);
+    // 无容器 / 404 ⇒ end：items 为空且 next:null，由调用方正常收尾（与 listSection 一致）。
+    const next = end || !items.length ? null : JSON.stringify({ page: page + 1 });
+    return { categoryId: CATEGORY_ID, sort: CATEGORY_SORTS[0].id, items, next };
+  }
+
+  const catalog = { getCategories, list: listCatalog };
+
   /* ───────── 能力：media ───────── */
 
   const vkeyOf = value => {
@@ -631,5 +673,5 @@ export default hg => {
 
   const media = { getDetail, resolvePlayback };
 
-  return { home, media };
+  return { home, catalog, media };
 };
