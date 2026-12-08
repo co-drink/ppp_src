@@ -69,6 +69,13 @@ https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.
 > **L1 清单必须成单订阅**：一份清单只装一个 L1 源，不得与其他源合装——评级取最严，
 > 合装会把非成人源一并拖成 NC-17。
 
+## 文档
+
+| 文件 | 内容 |
+| --- | --- |
+| `docs/upstream-analysis.md` | pornhub / 91porna 上游测绘（接口、字段、状态码族、播放地址形态），实现与排障的溯源依据 |
+| `docs/CR-源统计stats能力与日更口径.md` | 「片总量 / 今日 +N」的交接依据：`stats` 能力契约（→ `ppp`）与站点每日统计口径（→ `ppp_site`） |
+
 ## 维护约定
 
 1. **加源 / 删源 / 改路径 / 改评分 / 改版本，必须在同一次提交里改本表**；表里写错或漏写都会被 CI 拦下。
