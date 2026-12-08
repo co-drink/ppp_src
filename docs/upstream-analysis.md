@@ -25,7 +25,7 @@
 
 ## 1. 两仓技术形态对比
 
-| 维度 | ppp_fanmingming | ppp_bilibili | ppp_ph（判定） |
+| 维度 | ppp_fanmingming | ppp_bilibili | pornhub（当时的临时目录 ppp_ph，已并入本仓） |
 | --- | --- | --- | --- |
 | 档位 | **L0 静态档**（`ppp-static`，纯 JSON） | **L1 插件**（`ppp`，单文件 JS） | **L1 插件** |
 | 何时抓上游 | 构建期（GitHub Actions `cron 0 */6 * * *`） | 运行期（每次调用） | 运行期 |
@@ -145,7 +145,7 @@
 | `feed.list` | 不做 | — |
 | `catalog.getCategories` | **不做**（只有一个列表，没有分类维度） | — |
 | `catalog.list` | 不做 | — |
-| `search.search` | 不做（Kevin 2026-12-06 定：ppp_ph 只保留一个列表） | — |
+| `search.search` | 不做（Kevin 2026-12-06 定：pornhub 只保留一个列表） | — |
 | `media.getDetail` | `viewkey` → embed 页（44KB）：标题/时长/封面/单集 | `/embed/<viewkey>` |
 | `media.resolvePlayback` | 完整视频页 → `flashvars.mediaDefinitions` 的 **4 档全给**（`streams[]` 4 条，插件排序 720→1080→480→240，`label` 写 `720P` 等）；**`qn` 今天传不到插件**，只能靠排序表达缺省 | `view_video.php?viewkey=` |
 | `comments.list` | **不做**（无公开评论接口，页面评论是登录态渲染） | — |
@@ -183,10 +183,13 @@
 
 ---
 
-## 5. 目录骨架（照 bilibili 仓）
+## 5. 目录骨架（历史方案 · 已由本仓取代）
+
+> **作废**：本节是 2026-12-06 的单仓单源设想（当时临时目录 `ppp_ph/`）。实际落地是本仓的多源形态
+> （`<peer>.json` 放仓根 + `src/<peer>/core.js` + `plugins/<peer>.vod.js`），以 `README.md` 的「媒体源总表」为准。
 
 ```
-ppp_ph/
+ppp_ph/（历史，勿照抄）
 ├── pornhub-source.js          # 单文件插件，零 import
 ├── manifest.json              # pppVersion "1.0"，meta.mature true，contentType vod，
 │                              # mirrors = raw 回退，plugins[0].url 相对路径
@@ -201,7 +204,8 @@ ppp_ph/
 └── .github/workflows/ci.yml   # node --test；smoke 独立 job、允许失败不阻塞
 ```
 
-分发：主地址 `cdn.jsdelivr.net/gh/<org>/ppp_ph@main/manifest.json`，`mirrors` 只放 raw（**私有不配当订阅地址**，仓必须 public）。
+~~分发：主地址 `cdn.jsdelivr.net/gh/<org>/ppp_ph@main/manifest.json`，`mirrors` 只放 raw（**私有不配当订阅地址**，仓必须 public）。~~
+**现行分发**：见 `README.md`「订阅地址」章（`ppp_src` 仓根各 `<peer>.json` + raw 镜像）。
 
 ### 5.1 一个仓能否提供多份清单（Kevin 提问，2026-12-06）
 
@@ -216,10 +220,10 @@ ppp_ph/
 
 **实操代价：多清单 ⇒ 多份 JS 文件**（`meta.id` 是模块常量，§2.5 + PPP-M-07 要求模块 `meta.id` 与清单 `plugins[].id` 一致，同一 JS 不能被两个 peerId 复用）。做法二选一：复制，或加构建步骤把共享核心 inline 成每个 peer 的单文件产物（后者推荐，fanmingming 仓有构建管线先例）。
 
-**目录留位**（从「单清单单插件」长到「多清单」不改已发布 URL）：
+**目录留位**（历史方案，_实际落地见 §5 的作废说明：本仓用 `src/<peer>/core.js` + `plugins/<peer>.vod.js`_）：
 
 ```
-ppp_ph/
+ppp_ph/（历史，勿照抄）
 ├── src/core.js               # 共享核心（抓取/映射/解析），非清单引用
 ├── plugins/pornhub-vod.js    # 构建产物：单文件、零 import、独立 meta.id
 ├── manifests/pornhub.json    # 每份清单一个文件
