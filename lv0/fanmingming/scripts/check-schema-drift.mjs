@@ -6,7 +6,8 @@
  *
  * 上游来源优先级：
  *   1. 环境变量 PPP_SCHEMA_UPSTREAM（本地路径或 http(s) URL）
- *   2. 远端：https://raw.githubusercontent.com/cloud-cottage/ppp/{main,master}/docs/schemas/ppp-static.schema.json
+ *   2. 远端：https://raw.githubusercontent.com/co-drink/pppig/main/schemas/ppp-static.schema.json
+ *      （公开镜像；规范真源是私有仓 co-drink/ppp 的 docs/schemas/，匿名拉不到）
  *   3. 本机上游仓（**可选兜底**）：/Users/kevin/bistro/ppp/docs/schemas/ppp-static.schema.json
  *
  * 本机兜底已降级为可选：找不到就继续走远端 raw；连远端也拿不到就打 ::notice:: 退出 0。
@@ -21,8 +22,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LOCAL = resolve(ROOT, 'schemas/ppp-static.schema.json');
 const LOCAL_FALLBACKS = ['/Users/kevin/bistro/ppp/docs/schemas/ppp-static.schema.json'];
 const REMOTE_FALLBACKS = [
-  'https://raw.githubusercontent.com/cloud-cottage/ppp/main/docs/schemas/ppp-static.schema.json',
-  'https://raw.githubusercontent.com/cloud-cottage/ppp/master/docs/schemas/ppp-static.schema.json',
+  'https://raw.githubusercontent.com/co-drink/pppig/main/schemas/ppp-static.schema.json',
 ];
 
 const isUrl = (s) => /^https?:\/\//i.test(s);

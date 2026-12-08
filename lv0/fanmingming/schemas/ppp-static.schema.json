@@ -28,18 +28,19 @@
         { "type": "null" }
       ]
     },
-    "generatedAt": {
-      "type": "string",
-      "format": "date-time"
-    },
     "mirrors": {
       "type": "array",
       "maxItems": 4,
       "items": {
         "type": "string",
         "pattern": "^https://",
-        "description": "同一份文档的等价镜像地址（绝对 https URL）；主地址为 jsDelivr，镜像仅作回退"
-      }
+        "maxLength": 2048
+      },
+      "description": "同一静态档的备用地址（GitHub raw 等）；主地址不可用时按顺序回退，必须 https"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
     }
   },
   "additionalProperties": false,
@@ -70,7 +71,13 @@
           "default": "vod"
         },
         "mature": { "type": "boolean", "default": false },
-        "description": { "type": "string", "maxLength": 1000 }
+        "description": { "type": "string", "maxLength": 1000 },
+        "homepage": {
+          "type": "string",
+          "pattern": "^https://",
+          "maxLength": 2048,
+          "description": "来源主页（PPP v0.7.1 新增可选字段，§4.2 peer.homepage）：绝对 https URL；仅用于导入预览展示来源，不得作为可信依据、不得参与身份 / 风险判定。非 https / 相对地址 / 非法 URL 由消费端忽略并记日志、不阻断解析（同 mirrors 口径）——本 schema 把它收紧为 ^https:// 只是发行侧 lint。"
+        }
       },
       "additionalProperties": false
     },
