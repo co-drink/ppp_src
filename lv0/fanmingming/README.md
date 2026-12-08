@@ -1,32 +1,32 @@
-# ppp_fanmingming
+# fanmingming 直播源（L0 静态档 · ppp_src/lv0/fanmingming）
 
 把上游 [fanmingming/live](https://github.com/fanmingming/live) 的 **IPv6 IPTV 线路表**编译成一份符合 **PPP L0 静态档**（`ppp-static.schema.json` v0.2）的 JSON，供播放器直接订阅。零运行时依赖（Node 18+ / ESM），`ajv` 仅作为 devDependency 用于校验。
 
-## 订阅地址
+本目录随 `ppp_src` 公开，产物 `dist/tv.json` 已入库；订阅地址见下（原独立仓 `ppp_fanmingming` 已归档并删除）。
 
-> ⚠️ **当前仓库为私有**：`raw.githubusercontent.com` 与 `jsDelivr` 都需要鉴权，**私有仓的地址无法被播放器直接订阅**。要用下面地址，请先把本仓设为 public。
+## 订阅地址
 
 分发策略：**主地址是 jsDelivr，GitHub raw 只作镜像**。产物 `dist/tv.json` 顶层的 `mirrors` 字段登记 raw 镜像（绝对 https URL，同一份文档的等价内容，≤4 条）。
 
 **主地址（jsDelivr）—— `ppp://` 深链只使用主地址：**
 
 ```
-https://cdn.jsdelivr.net/gh/co-drink/ppp_fanmingming@main/dist/tv.json
+https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/lv0/fanmingming/dist/tv.json
 ```
 
 **镜像（raw，仅作回退）—— CDN 缓存未刷新或 jsDelivr 不可达时才用，`ppp://` 深链不使用；该地址即 `mirrors` 字段登记的那一条：**
 
 ```
-https://raw.githubusercontent.com/co-drink/ppp_fanmingming/main/dist/tv.json
+https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json
 ```
 
 备用镜像（ghproxy，手动回退用，不进 `mirrors` 字段）：
 
 ```
-https://mirror.ghproxy.com/https://raw.githubusercontent.com/co-drink/ppp_fanmingming/main/dist/tv.json
+https://mirror.ghproxy.com/https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json
 ```
 
-代码仓：`git@github-timi:co-drink/ppp_fanmingming.git`（SSH，必须写显式 owner 路径）。
+代码位置：本仓 `ppp_src` 的 `lv0/fanmingming/` 子目录（原 `ppp_fanmingming` 仓已归档并删除）。
 
 产物：`dist/tv.json`（`ppp: "0.2"`，`peer.id: fanmingming-iptv`，`contentType: live`，`next: null`，`generatedAt` 为 ISO 8601）。
 
@@ -84,7 +84,7 @@ https://mirror.ghproxy.com/https://raw.githubusercontent.com/co-drink/ppp_fanmin
 │   └── check-schema-drift.mjs  # 与上游 schema 对比，漂移则告警
 ├── test/                   # node --test（真实跑，不 mock 统计口径）
 │   └── fixtures/ipv6.m3u   # 上游真实快照（82 频道）
-├── schemas/ppp-static.schema.json  # 从 cloud-cottage/ppp 拷贝的契约
+├── schemas/ppp-static.schema.json  # 从 co-drink/pppig（公开镜像）拷贝的契约
 ├── dist/tv.json            # 产物（已提交）
 ├── .github/workflows/refresh.yml   # 每 6 小时定时刷新
 └── package.json            # 零运行时依赖
@@ -104,15 +104,15 @@ npm run drift     # 与上游 schema 对比（漂移则退出码 1 + GitHub ::wa
 
 失败语义（硬性）：上游三个源全挂 / 解析结果为空 / schema 校验不过时，**保留旧 `dist` 不覆盖，退出码非 0**；绝不写入空列表或未校验的文档。
 
-Schema 漂移检查的上游来源优先级：`PPP_SCHEMA_UPSTREAM`（路径或 URL）→ 本机 `/Users/kevin/bistro/ppp/docs/schemas/ppp-static.schema.json` → `raw.githubusercontent.com/cloud-cottage/ppp/{main,master}`。上游不可达时输出 `::notice::` 并跳过（不误报），漂移时输出 `::warning::` 并退出 1；CI 中该步骤用 `continue-on-error`，即**告警但不阻断刷新**。
+Schema 漂移检查的上游来源优先级：`PPP_SCHEMA_UPSTREAM`（路径或 URL）→ 本机 `/Users/kevin/bistro/ppp/docs/schemas/ppp-static.schema.json` → `raw.githubusercontent.com/co-drink/pppig/main/schemas/ppp-static.schema.json`。上游不可达时输出 `::notice::` 并跳过（不误报），漂移时输出 `::warning::` 并退出 1；CI 中该步骤用 `continue-on-error`，即**告警但不阻断刷新**。
 
 ## CI
 
-`.github/workflows/refresh.yml`：`cron 0 */6 * * *` + 手动触发，流程 `install → test → build → validate → drift(告警) → dist 有变化才 commit`。**本机不 push、不建远端**，远端身份与推送由 Zang 处理。
+仓根 `.github/workflows/refresh-lv0-fanmingming.yml`（GitHub Actions **只读仓根 workflow**，子目录里的 workflow 不生效）：`cron 0 */6 * * *` + 手动触发，每个 run 步骤都带 `working-directory: lv0/fanmingming`，流程 `install → test → build → validate → drift(告警) → dist 有变化才 commit + push`。
 
 ## 上游与协议
 
 - 主：`https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u`
 - 镜像1：`https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/m3u/ipv6.m3u`
 - 镜像2：`https://mirror.ghproxy.com/https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u`
-- 契约：`cloud-cottage/ppp` 的 `docs/schemas/ppp-static.schema.json`（本仓 `schemas/` 为拷贝副本；副本已按主仓正在添加的约束先加上 `mirrors`（`maxItems: 4`、只允许 `https://`），待主仓 schema 合入后 `npm run drift` 即恢复一致）
+- 契约：`co-drink/pppig` 的 `schemas/ppp-static.schema.json`（公开镜像，规范真源仍是私有仓 `co-drink/ppp` 的 `docs/schemas/`；本仓 `schemas/` 为拷贝副本，`npm run drift` 与 pppig 比对漂移）
