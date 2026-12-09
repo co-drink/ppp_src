@@ -15,7 +15,6 @@ on:
       - 'scripts/build-stats.mjs'
       - '.github/workflows/stats.yml'
       - 'plugins/**.js'
-      - 'stats/index.json'
 
 permissions:
   contents: write
