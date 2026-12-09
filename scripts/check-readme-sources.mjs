@@ -21,6 +21,8 @@ const README = join(ROOT, 'README.md');
 
 /** 仓内基础设施文件，允许在 README 里被提及，但不属于「源清单」。 */
 const NON_MANIFEST_OK = new Set(['package.json', 'package-lock.json']);
+/** 非「源清单」的仓内目录：统计侧车、schema 副本、fixture —— README 可以提到，但不是源。 */
+const NON_MANIFEST_DIRS = ['stats/', 'schemas/', 'plugins/', 'fixtures/'];
 
 const toPosix = (p) => p.split(sep).join('/');
 
@@ -95,7 +97,7 @@ const tokens = [...new Set(scanText.match(/[\w./-]+\.json/g) ?? [])];
 const manifestRels = manifests.map((m) => m.rel);
 const isManifestRef = (token) => manifestRels.some((rel) => token === rel || token.endsWith(`/${rel}`));
 const isOtherRepoPath = (token) =>
-  token.startsWith('plugins/') || token.startsWith('fixtures/') || NON_MANIFEST_OK.has(token);
+  NON_MANIFEST_DIRS.some((d) => token.startsWith(d)) || NON_MANIFEST_OK.has(token);
 
 const missing = manifestRels.filter((rel) => !tokens.some((t) => t === rel || t.endsWith(`/${rel}`)));
 const extras = tokens.filter((t) => !isManifestRef(t) && !isOtherRepoPath(t));
