@@ -58,7 +58,31 @@ const SOURCES = [
     plugin: 'plugins/91porna.vod.js',
     peerId: '91porna.vod',
   },
+  {
+    // 跨仓源：CI 里先 checkout 到 vendor/ppp_bili_kn（见 workflow），本地也会自动 clone
+    key: 'bili_kn',
+    publicUrl: 'https://cdn.jsdelivr.net/gh/co-drink/ppp_bili_kn@main/manifest.json',
+    manifest: 'vendor/ppp_bili_kn/manifest.json',
+    plugin: 'vendor/ppp_bili_kn/bilibili-source.js',
+    peerId: 'bilibili.vod',
+  },
 ];
+
+
+/** 本地跑时若没 vendor 目录，就从 GitHub 拉一份（CI 由 workflow 预先 checkout）。 */
+async function ensureVendored() {
+  const dir = new URL('../vendor/ppp_bili_kn/', import.meta.url);
+  if (existsSync(new URL('manifest.json', dir))) return;
+  const { spawnSync } = await import('node:child_process');
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(new URL('../vendor/', import.meta.url), { recursive: true });
+  const r = spawnSync(
+    'git',
+    ['clone', '--depth', '1', 'https://github.com/co-drink/ppp_bili_kn.git', 'vendor/ppp_bili_kn'],
+    { cwd: new URL('..', import.meta.url).pathname, stdio: 'inherit' }
+  );
+  if (r.status !== 0) console.warn('[stats] vendor clone 失败，该源将按失败处理');
+}
 
 const TZ = /(Z|[+-]\d{2}:\d{2})$/;
 const NUM_KEYS = ['items', 'episodes', 'dailyNew', 'dailyNewEpisodes'];
@@ -105,6 +129,7 @@ function validate(stats) {
   return null;
 }
 
+await ensureVendored();
 const prev = await readPrevious();
 const prevByUrl = new Map((prev.sources ?? []).map((s) => [s.url, s]));
 const out = [];
@@ -124,11 +149,13 @@ for (const source of SOURCES) {
 
   try {
     const preview = await runtime.preview(manifestUrl);
+    // peerId 以**运行时解析结果**为准（跨仓清单的 peer id 可能与 plugins[].id 不同，例如 kn.bilibili.vod）
+    const peerId = preview.entries?.[0]?.peerId ?? preview.entries?.[0]?.id ?? source.peerId;
     await runtime.import(preview, [preview.entries[0].id], {
       confirmActivation: true,
       adultEnabled: true,
     });
-    const result = await runtime.stats({ peerId: source.peerId });
+    const result = await runtime.stats({ peerId });
     if (!result || result.available !== true) {
       throw new Error('插件未实现 stats');
     }

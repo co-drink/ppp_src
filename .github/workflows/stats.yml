@@ -30,6 +30,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 跨仓源（哔哩哔哩·知识）：公开仓，直接 checkout 到 vendor/ 供 build-stats 加载
+      - name: Checkout ppp_bili_kn
+        uses: actions/checkout@v4
+        with:
+          repository: co-drink/ppp_bili_kn
+          path: vendor/ppp_bili_kn
+
       - name: Setup Node 20
         uses: actions/setup-node@v4
         with:
