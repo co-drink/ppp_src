@@ -1,0 +1,49 @@
+name: stats
+
+# 每天 03:00（CST = UTC+8）算一次源统计，写入旁路侧车 stats/index.json 并提交。
+# 为什么不用常驻 HTTP 服务：见 docs/CR-stats-侧车交付.md
+#   - 每源每天最多 1 次（CR 硬约束），定时任务即可；
+#   - 产出是可审计的文件（git 历史），可 CDN 缓存，站点只 GET 一次；
+#   - stats 绝不能写进被 sha256 覆盖的清单，否则导入地址每天失效。
+on:
+  schedule:
+    - cron: '0 19 * * *' # 19:00 UTC = 03:00 CST
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ppp-src-stats
+  cancel-in-progress: false
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci --omit=optional || npm install --no-audit --no-fund
+
+      - name: Build stats sidecar
+        run: npm run stats
+
+      - name: Commit stats/index.json
+        run: |
+          if git diff --quiet -- stats/index.json; then
+            echo "无变化，跳过提交"
+            exit 0
+          fi
+          git config user.name  'ppp-src-bot'
+          git config user.email 'ppp-src-bot@users.noreply.github.com'
+          git add stats/index.json
+          git commit -m "chore(stats): 每日源统计 $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
