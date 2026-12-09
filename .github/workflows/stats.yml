@@ -9,6 +9,13 @@ on:
   schedule:
     - cron: '0 19 * * *' # 19:00 UTC = 03:00 CST
   workflow_dispatch: {}
+  # 改动抓取脚本 / 插件 / 本文件时立刻重算一次（省得等第二天）
+  push:
+    paths:
+      - 'scripts/build-stats.mjs'
+      - '.github/workflows/stats.yml'
+      - 'plugins/**.js'
+      - 'stats/index.json'
 
 permissions:
   contents: write
