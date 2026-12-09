@@ -113,7 +113,7 @@ const isPluginError = (code) => (error) => {
   return true;
 };
 
-test('meta 与工厂：只返回 home / catalog / media 三个能力对象', () => {
+test('meta 与工厂：返回 home / catalog / media / stats（stats 为 v1.3 可选能力）', () => {
   assert.equal(module_.meta.id, 'bilibili.vod');
   assert.equal(module_.meta.name, '哔哩哔哩');
   assert.equal(module_.meta.version, '1.0.0');
@@ -126,7 +126,7 @@ test('meta 与工厂：只返回 home / catalog / media 三个能力对象', () 
   assert.match(module_.meta.description, /不提供搜索/);
 
   const exported = plugin();
-  for (const name of ['home', 'catalog', 'media']) {
+  for (const name of ['home', 'catalog', 'media', 'stats']) {
     assert.ok(exported[name] && typeof exported[name] === 'object', `缺少能力 ${name}`);
   }
   assert.equal(typeof exported.home.getSections, 'function');
@@ -596,4 +596,49 @@ test('排行榜条目过滤缺失 bvid 的脏数据', async () => {
   assert.equal(page.items.length, 1);
   assert.equal(page.items[0].cover, 'https://i0.hdslb.com/a.jpg');
   console.log('PASS  脏榜单条目过滤与封面升级');
+});
+
+/* ───────── stats（规范 §5.15，v1.3 可选能力） ───────── */
+
+const newlistBody = (count, archives) => ({
+  code: 0,
+  message: '0',
+  data: { page: { count, num: 1, size: 20 }, archives },
+});
+const newlistRoute = count => req =>
+  new URL(req.url).pathname === '/x/web-interface/newlist' ? { data: newlistBody(count, []) } : undefined;
+
+test('stats.get：键齐全、total exact、首次运行 dailyNew 为 null（null≠0）、asOf 带时区', async () => {
+  const host = makeHost({ handler: newlistRoute(5851219) });
+  const result = await module_.default(host.hg).stats.get({}, ctx);
+
+  for (const key of ['asOf', 'items', 'episodes', 'dailyNew', 'confidence']) {
+    assert.ok(key in result, `stats 缺键 ${key}`);
+  }
+  assert.equal(result.items, 5851219);
+  assert.equal(result.episodes, null, '集数上游不提供，必须 null');
+  assert.equal(result.dailyNew, null, '无基线时必须 null，不得填 0');
+  assert.deepEqual(result.confidence, { items: 'exact' }, 'confidence 只需覆盖非 null 字段');
+  assert.match(result.asOf, /(Z|[+-]\d{2}:\d{2})$/, 'asOf 必须带时区');
+  assert.equal(host.calls.length, 1, '单次 stats 只打 1 个上游请求');
+  console.log('PASS  stats 首次运行（items exact / dailyNew null）');
+});
+
+test('stats.get：有 ≥20h 的旧快照时按计数增量外推，confidence=estimate', async () => {
+  const host = makeHost({ handler: newlistRoute(5851219) });
+  const prevAt = Date.now() - 21 * 3600 * 1000;
+  await host.hg.storage.set('bilibili:stats:count:v1', { count: 5851219 - 210000, at: prevAt }, { ttlSec: 86400 });
+
+  const result = await module_.default(host.hg).stats.get({}, ctx);
+  // 210000 × (86400 / 75600) = 240000
+  assert.ok(result.dailyNew >= 230000 && result.dailyNew <= 250000, `dailyNew=${result.dailyNew} 应约 24 万`);
+  assert.equal(result.confidence.dailyNew, 'estimate', '外推值不得冒充 exact');
+  assert.equal(result.confidence.items, 'exact');
+  console.log('PASS  stats 日更外推（estimate）');
+});
+
+test('stats.get：上游结构异常 → UPSTREAM_CHANGED（不污染主链路）', async () => {
+  const host = makeHost({ handler: () => ({ data: { code: 0, message: '0', data: { archives: [] } } }) });
+  await assert.rejects(() => module_.default(host.hg).stats.get({}, ctx), isPluginError('UPSTREAM_CHANGED'));
+  console.log('PASS  stats 结构异常映射');
 });

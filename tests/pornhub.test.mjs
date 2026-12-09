@@ -618,3 +618,55 @@ test('详情 404 → NOT_FOUND；429 → RATE_LIMITED', async () => {
   );
   console.log('PASS  详情错误码映射');
 });
+
+/* ───────── stats（规范 §5.15，v1.3 可选能力） ───────── */
+
+const STATS_URL = 'pornhub.com/webmasters/search';
+const isoDay = daysAgo => {
+  const d = new Date(Date.now() - daysAgo * 86400000);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:00`;
+};
+const webmastersBody = videos => JSON.stringify({ videos });
+
+test('stats.get：按 publish_date 数最近 24h，items 恒 null（不编总量）', async () => {
+  const videos = [
+    { video_id: 'a', publish_date: isoDay(0.1) },
+    { video_id: 'b', publish_date: isoDay(0.3) },
+    { video_id: 'c', publish_date: isoDay(3) },
+    { video_id: 'd', publish_date: isoDay(9) },
+  ];
+  const host = makeHost({
+    handler: req => (req.url.includes(STATS_URL) ? { data: webmastersBody(videos) } : undefined),
+  });
+  const result = await module_.default(host.hg).stats.get({}, ctx);
+
+  for (const key of ['asOf', 'items', 'episodes', 'dailyNew', 'confidence']) {
+    assert.ok(key in result, `stats 缺键 ${key}`);
+  }
+  assert.equal(result.items, null, '总量上游不提供，必须 null（禁止编「约 N 部」）');
+  assert.equal(result.episodes, null);
+  assert.equal(result.dailyNew, 2, '24h 内 2 条');
+  assert.deepEqual(result.confidence, { dailyNew: 'exact' }, '第一页就见到 24h 外的条目 ⇒ exact');
+  assert.match(result.asOf, /(Z|[+-]\d{2}:\d{2})$/);
+  assert.equal(host.calls.filter(c => c.url.includes(STATS_URL)).length, 1, '一页即收尾');
+  console.log('PASS  stats 日更（publish_date 过滤，items null）');
+});
+
+test('stats.get：整页都在 24h 内 ⇒ 继续翻页，翻满 3 页标 estimate', async () => {
+  const videos = Array.from({ length: 30 }, (_, i) => ({ video_id: `v${i}`, publish_date: isoDay(0.01) }));
+  const host = makeHost({
+    handler: req => (req.url.includes(STATS_URL) ? { data: webmastersBody(videos) } : undefined),
+  });
+  const result = await module_.default(host.hg).stats.get({}, ctx);
+  assert.equal(result.dailyNew, 90, '3 页 × 30 条');
+  assert.equal(result.confidence.dailyNew, 'estimate', '翻满上限仍未见到旧条目 ⇒ estimate');
+  assert.equal(host.calls.filter(c => c.url.includes(STATS_URL)).length, 3);
+  console.log('PASS  stats 翻页上限与 estimate');
+});
+
+test('stats.get：统计接口非 JSON → UPSTREAM_CHANGED', async () => {
+  const host = makeHost({ handler: req => (req.url.includes(STATS_URL) ? { data: '<html>blocked</html>' } : undefined) });
+  await assert.rejects(() => module_.default(host.hg).stats.get({}, ctx), isPluginError('UPSTREAM_CHANGED'));
+  console.log('PASS  stats 非 JSON 映射');
+});

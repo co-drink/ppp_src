@@ -100,6 +100,15 @@ const MIN_REQUEST_BUDGET_MS = 2500;
 const RANKING_CACHE_KEY = 'bilibili:ranking:v2:';
 const RANKING_CACHE_TTL_SEC = 600;
 
+/* ───────── stats（v1.3 可选能力）的预算与快照 ───────── */
+/** 投稿计数快照：只为「日更」外推服务，TTL 24 小时（规范要求插件内部缓存 ≤24h）。 */
+const STATS_SNAPSHOT_KEY = 'bilibili:stats:count:v1';
+const STATS_SNAPSHOT_TTL_SEC = 86400;
+/** 日更外推要求的最小观测间隔：不足 20 小时视为基线不成立，宁可不给数字。 */
+const STATS_MIN_SPAN_MS = 20 * 60 * 60 * 1000;
+/** 单次 stats 的上游请求数上限（规范：≤6）；本实现只打 1 个接口。 */
+const STATS_TIMEOUT_MS = 12000;
+
 const QUALITY_LABEL = {
   16: '360P',
   32: '480P',
@@ -480,7 +489,69 @@ export default hg => {
     return out;
   }
 
+  /* ───────── 能力：stats（v1.3 可选；独立熔断桶） ───────── */
+
+  /**
+   * 源级统计（规范 §5.15）。
+   * - **总量**：`newlist?rid=0` 的 `page.count` = 哔哩哔哩全站投稿计数（实测 585 万级；
+   *   `rid≠0` 时该字段恒 0，所以必须用 `rid=0`）；
+   * - **日更**：两次计数快照的增量按实际间隔外推到 24h，标 `estimate`（全站量级无法在
+   *   ≤6 次请求内逐页数出，只能增量外推）；首次运行 / 间隔不足 20 小时 → `null`；
+   * - **预算**：单次只打 1 个上游请求；
+   * - 失败一律按既有错误码上抛，由 Runtime 的 `stats` 独立桶处理，**不污染**主熔断。
+   */
+  async function getStats(_params, ctx) {
+    const now = Date.now();
+    const data = await apiGet(ctx, '/x/web-interface/newlist', { rid: 0, pn: 1, ps: 20 }, STATS_TIMEOUT_MS);
+    if (!data || !data.page) throw new hg.PluginError('UPSTREAM_CHANGED', '哔哩哔哩投稿计数结构已变化（缺少 page）');
+    const rawCount = Number(data.page.count);
+    const count = Number.isFinite(rawCount) && rawCount >= 0 ? Math.floor(rawCount) : null;
+
+    let prev = null;
+    if (cacheReady()) {
+      try {
+        prev = await hg.storage.get(STATS_SNAPSHOT_KEY);
+      } catch {
+        prev = null;
+      }
+    }
+    const prevCount = prev && Number.isFinite(Number(prev.count)) ? Math.floor(Number(prev.count)) : null;
+    const prevAt = prev && Number.isFinite(Number(prev.at)) ? Number(prev.at) : null;
+    const elapsed = prevAt ? now - prevAt : 0;
+
+    let dailyNew = null;
+    if (count !== null && prevCount !== null && elapsed >= STATS_MIN_SPAN_MS && count >= prevCount) {
+      dailyNew = Math.round(((count - prevCount) * 86400000) / elapsed);
+    }
+
+    // 只在新基线成立时覆盖快照（否则每小时调用会把间隔越压越小，日更永远算不出来）。
+    if (count !== null && cacheReady() && (prevAt === null || elapsed >= STATS_MIN_SPAN_MS)) {
+      try {
+        await hg.storage.set(STATS_SNAPSHOT_KEY, { count, at: now }, { ttlSec: STATS_SNAPSHOT_TTL_SEC });
+      } catch {
+        /* 快照写失败只影响下一次日更，不影响本次结果 */
+      }
+    }
+
+    const out = {
+      asOf: new Date(now).toISOString(),
+      items: count,
+      episodes: null,
+      dailyNew,
+      confidence: {},
+      scope: 'all',
+      note:
+        '总量=全站投稿计数（newlist 的 page.count）；日更为两次计数快照的增量外推（estimate），' +
+        '首次运行或间隔不足 20 小时为 null',
+    };
+    if (count !== null) out.confidence.items = 'exact';
+    if (dailyNew !== null) out.confidence.dailyNew = 'estimate';
+    return out;
+  }
+
+  const stats = { get: getStats };
+
   const media = { getDetail, resolvePlayback };
 
-  return { home, catalog, media };
+  return { home, catalog, media, stats };
 };

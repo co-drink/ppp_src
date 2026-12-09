@@ -640,7 +640,41 @@ export default hg => {
     return out;
   }
 
+  /* ───────── 能力：stats（v1.3 可选；独立熔断桶） ───────── */
+
+  /**
+   * 源级统计（规范 §5.15）。
+   * - **总量**：AI 短剧列表页顶部「为你推荐 共 N 部」直读（`exact`）；
+   * - **集数**：上游不按集汇总（每个条目自带「更新至 N 集」），`episodes` 恒 `null`；
+   * - **日更**：列表卡片**没有日期字段**，无法按日期统计，`dailyNew` 恒 `null`
+   *   （宁可空，不用快照差分去猜那些「重组排序」造成的假新增）；
+   * - **预算**：1 个上游请求；失败按既有错误码上抛，由 Runtime 的 `stats` 独立桶处理。
+   */
+  async function getStats(_params, ctx) {
+    const response = await fetchHtml(ctx, `${BASE}/ai`, LIST_TIMEOUT_MS, LIST_MAX_BYTES, PAGE_HEADERS);
+    if (!response.ok) throw statusToError(hg, response.status);
+
+    const match = /共\s*([\d,]+)\s*部/.exec(textOf(response));
+    const parsed = match ? Number(match[1].replace(/,/g, '')) : NaN;
+    const items = Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
+
+    const out = {
+      asOf: new Date().toISOString(),
+      items,
+      episodes: null,
+      dailyNew: null,
+      confidence: {},
+      scope: 'ai',
+      note:
+        '总量=AI 短剧页「共 N 部」直读；短视频区不计入、日更不统计（列表卡片无日期字段），故 dailyNew 为 null',
+    };
+    if (items !== null) out.confidence.items = 'exact';
+    return out;
+  }
+
+  const stats = { get: getStats };
+
   const media = { getDetail, resolvePlayback };
 
-  return { home, catalog, search: searchApi, media };
+  return { home, catalog, search: searchApi, media, stats };
 };

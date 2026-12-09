@@ -1,6 +1,6 @@
 # CR · 媒体源统计能力（`stats`）与「总量 / 日更」口径
 
-- 状态：**Kevin 已批准方向（2026-12-07）**，待两个接收仓落地
+- 状态：**已落地** —— 规范 **v1.3** 收录本 CR 的契约（§5.15），`ppp_src` 三个 L1 插件已实现（2026-12-09）
 - 提出：Zang（统筹）
 - 接收方：`co-drink/ppp`（协议 + runtime）、`co-drink/ppp_site`（站点）
 - 一句话：**给出「片总量 · 今日 +N」两个数字，但数字只能在服务端每天算一次、必须带截止时间与算法备注。**
@@ -143,3 +143,24 @@ source_stats(source_id PK, as_of, items, episodes, daily_new, daily_new_episodes
 - **ppp_site**：请按 §3 建每日任务 + `source_stats` 表 + 展示与备注文案，**前端零上游直连**。
 
 （本文件不涉及客户端仓；前端展示全部由站点完成。）
+
+---
+
+## 7. 落地实况（2026-12-09，ppp_src 侧）
+
+规范 v1.3 采纳本 CR 后，本仓三个 L1 插件已实现 `stats.get`，**首次真实 e2e 结果**（`npm run e2e:stats`）：
+
+| 源 | items | episodes | dailyNew | 上游请求 | 依据 |
+| --- | --- | --- | --- | ---: | --- |
+| bilibili | `5,850,817`（exact，全站投稿计数） | null | null（首次运行无基线） | 1 | `newlist?rid=0` 的 `page.count`（`rid≠0` 恒 0，必须用 0） |
+| pornhub | null（上游无总数） | null | `5`（exact） | 1 | `webmasters/search?ordering=newest` 的 `publish_date` 过滤 24h |
+| 91porna | `1,680`（exact，AI 短剧） | null | null（卡片无日期） | 1 | `/ai` 页「共 N 部」直读 |
+| fanmingming（L0） | Runtime 自数（82） | 同左 | null | 0 | §4.7：L0 不实现插件能力 |
+
+实现口径（与本 CR 的 §2 一致）：
+- **bilibili 日更**为「两次计数快照的增量外推」，要求间隔 ≥20h 才给数，标 `estimate`；快照 TTL 24h。
+- **pornhub** 最多翻 3 页，第一页即见 24h 外条目 → `exact`；翻满仍全在 24h 内 → `estimate`。
+- **91porna** 短视频区不计入总量（与 `scope: 'ai'` 一致）。
+- 三插件单次 `stats` 均只打 **1 个上游请求**（预算上限为 6）。
+
+验收命令：`npm test`（68 条，含 8 条 stats 单测）、`npm run e2e:stats`（真实上游）、`npm run validate`。

@@ -537,3 +537,37 @@ test('⑨ 控制类错误原样上抛（CANCELLED / TIMEOUT），不重试', asy
   }
   console.log('PASS  CANCELLED / TIMEOUT 原样上抛');
 });
+
+/* ───────── stats（规范 §5.15，v1.3 可选能力） ───────── */
+
+test('stats.get：短剧总量读页面「共 N 部」；日更与集数恒 null', async () => {
+  const host = makeHost({
+    handler: req =>
+      req.url === 'https://91porna.com/ai'
+        ? { data: '<div class="ai-rec"><span>为你推荐</span> 共 1,680 部 </div>' }
+        : undefined,
+  });
+  const result = await module_.default(host.hg).stats.get({}, ctx);
+
+  for (const key of ['asOf', 'items', 'episodes', 'dailyNew', 'confidence']) {
+    assert.ok(key in result, `stats 缺键 ${key}`);
+  }
+  assert.equal(result.items, 1680, '千分位必须被正确去掉');
+  assert.equal(result.episodes, null, '上游不按集汇总');
+  assert.equal(result.dailyNew, null, '卡片无日期，日更必须 null（不得填 0）');
+  assert.deepEqual(result.confidence, { items: 'exact' });
+  assert.equal(result.scope, 'ai');
+  assert.match(result.asOf, /(Z|[+-]\d{2}:\d{2})$/);
+  assert.equal(host.calls.length, 1, '单次 stats 只打 1 个上游请求');
+  console.log('PASS  stats 短剧总量（exact）');
+});
+
+test('stats.get：页面没有「共 N 部」→ items 为 null（不猜）', async () => {
+  const host = makeHost({
+    handler: req => (req.url === 'https://91porna.com/ai' ? { data: '<div>页面改版了</div>' } : undefined),
+  });
+  const result = await module_.default(host.hg).stats.get({}, ctx);
+  assert.equal(result.items, null);
+  assert.deepEqual(result.confidence, {}, '没有非 null 数值就不要 confidence 项');
+  console.log('PASS  stats 缺总量时为 null');
+});

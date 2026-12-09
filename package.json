@@ -10,7 +10,8 @@
     "smoke": "node scripts/smoke.mjs",
     "e2e": "node scripts/e2e-runtime.mjs",
     "validate": "node scripts/validate-manifests.mjs && node scripts/check-readme-sources.mjs",
-    "check:readme": "node scripts/check-readme-sources.mjs"
+    "check:readme": "node scripts/check-readme-sources.mjs",
+    "e2e:stats": "node scripts/e2e-stats.mjs"
   },
   "devDependencies": {
     "ajv": "^8.17.1"

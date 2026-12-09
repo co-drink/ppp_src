@@ -138,6 +138,20 @@ const CATEGORY_SORTS = [{ id: 'new', label: '最新' }];
 
 const LIST_CACHE_KEY = 'pornhub:list:v1:';
 const LIST_CACHE_TTL_SEC = 600; // ≤600s，只存条目快照
+
+/* ───────── stats（v1.3 可选能力）的预算 ───────── */
+/** 官方 webmasters JSON：每条带 `publish_date`，是唯一能「按日期数日更」的入口。 */
+const STATS_HEADERS = {
+  Referer: `${BASE}/`,
+  'User-Agent': DESKTOP_UA,
+  Accept: 'application/json',
+};
+const STATS_TIMEOUT_MS = 12000;
+const STATS_MAX_BYTES = 1024 * 1024;
+/** 最多翻 3 页（每页 30 条）：单次 ≤6 次上游请求的预算内还有余量。 */
+const STATS_MAX_PAGES = 3;
+/** 剩余预算低于该值就不再翻页（不拿 deadline 去赌下一次请求）。 */
+const STATS_MIN_REQUEST_BUDGET_MS = 2500;
 /** 取到坏形态（`?h=` 型）后重取页面的间隔；上游 A/B 轮流下发，隔一次往往就换了形态。 */
 const VARIANT_RETRY_GAP_MS = 600;
 /**
@@ -770,7 +784,72 @@ export default hg => {
     throw error;
   }
 
+  /* ───────── 能力：stats（v1.3 可选；独立熔断桶） ───────── */
+
+  /**
+   * 源级统计（规范 §5.15）。
+   * - **日更**：走官方 webmasters JSON（`ordering=newest`），按 `publish_date` 数最近 24h，
+   *   最多翻 3 页；第一页就出现 24h 之外的条目即停（此时 `exact`，翻满 3 页仍在 24h 内 → `estimate`）；
+   * - **总量**：上游不提供全量条目数，`items` 恒 `null` —— 宁可空，不编「约 N 部」；
+   * - **预算**：≤3 个上游请求；`ctx.deadline` 不足时提前收尾，不拿超时去赌；
+   * - 失败按既有错误码上抛，由 Runtime 的 `stats` 独立桶处理，**不污染**主熔断。
+   */
+  async function getStats(_params, ctx) {
+    const cutoff = Date.now() - 86400000;
+    let dailyNew = 0;
+    let sawOlder = false;
+    let pages = 0;
+
+    for (let page = 1; page <= STATS_MAX_PAGES; page += 1) {
+      if (remainingMs(ctx) < STATS_MIN_REQUEST_BUDGET_MS) break;
+      const response = await fetchHtml(
+        ctx,
+        `${BASE}/webmasters/search?ordering=newest&page=${page}`,
+        STATS_TIMEOUT_MS,
+        STATS_MAX_BYTES,
+        STATS_HEADERS,
+      );
+      if (!response.ok) throw statusToError(hg, response.status);
+
+      let body;
+      try {
+        body = JSON.parse(textOf(response));
+      } catch {
+        throw new hg.PluginError('UPSTREAM_CHANGED', 'Pornhub 统计接口返回非 JSON');
+      }
+      const videos = body && Array.isArray(body.videos) ? body.videos : null;
+      if (!videos) throw new hg.PluginError('UPSTREAM_CHANGED', 'Pornhub 统计接口结构已变化');
+
+      pages += 1;
+      for (const video of videos) {
+        const raw = video && typeof video.publish_date === 'string' ? video.publish_date : '';
+        // 上游给 `YYYY-MM-DD HH:MM:SS`（UTC），补 T/Z 才能被 Date.parse 当 UTC 解析。
+        const published = raw ? Date.parse(`${raw.replace(' ', 'T')}Z`) : NaN;
+        if (!Number.isFinite(published)) continue;
+        if (published >= cutoff) dailyNew += 1;
+        else sawOlder = true;
+      }
+      if (sawOlder || videos.length === 0) break;
+    }
+
+    const out = {
+      asOf: new Date().toISOString(),
+      items: null,
+      episodes: null,
+      dailyNew: pages ? dailyNew : null,
+      confidence: {},
+      scope: SECTION_ID,
+      note:
+        '日更=最近 24h 内发布的视频数（webmasters/search 按 publish_date 过滤，最多翻 3 页）；' +
+        '总量上游不提供，为 null',
+    };
+    if (pages) out.confidence.dailyNew = sawOlder ? 'exact' : 'estimate';
+    return out;
+  }
+
+  const stats = { get: getStats };
+
   const media = { getDetail, resolvePlayback };
 
-  return { home, catalog, media };
+  return { home, catalog, media, stats };
 };
