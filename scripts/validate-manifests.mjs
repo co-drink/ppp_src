@@ -18,6 +18,9 @@ import Ajv2020 from 'ajv/dist/2020.js';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const schemaPath = process.env.PPP_MANIFEST_SCHEMA
+  || (existsSync(resolve(ROOT, 'schemas/ppp-manifest.schema.json'))
+        ? resolve(ROOT, 'schemas/ppp-manifest.schema.json')  // 仓内副本（CI 用；ppp 仓为私有，CI 拉不到）
+        : undefined)
   || process.argv[2]
   || resolve(ROOT, '../ppp/docs/schemas/ppp-manifest.schema.json');
 

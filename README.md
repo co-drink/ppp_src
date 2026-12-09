@@ -122,3 +122,9 @@ cd lv0/fanmingming && npm ci && npm test && npm run build:offline && npm run val
 
 - **播放地址有两种变体随机下发**：`hv-h` / `?h=` 型恒返 410，插件按形态重取（上限 6 次）。
 - **HTML 页面无 `ACAO`**：浏览器模式需宿主代理；但分片 CDN 带 `Access-Control-Allow-Origin: *`，可直连。
+
+## 统计侧车（stats/index.json）
+
+- 由 `.github/workflows/stats.yml` 每天 03:00（CST）生成：用 `@ppp0/runtime` 加载 `plugins/*.vod.js` → `rt.stats()` → 写 `stats/index.json` 并提交；
+- 站点（`ppp_site`）直接 GET 该文件，按 `sources.url` 精确匹配；**不写进任何清单**，因此不影响清单的 `sha256`；
+- `schemas/ppp-manifest.schema.json` 是 `co-drink/ppp`（私有）里 schema 的**副本**，仅供 CI 校验用；ppp 仓升 schema 时要同步这份副本。

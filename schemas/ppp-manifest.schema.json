@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ppp.nous.local/schemas/ppp-manifest.schema.json",
+  "title": "PPP Manifest v0.2",
+  "description": "PPP manifest = HPP 1.0 manifest 的超集。HPP 清单（name/description/plugins[{id,name,version,description,url}]）必须原样通过校验。define in docs/PPP.spec.md §2.",
+  "type": "object",
+  "required": ["name", "plugins"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "pppVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$",
+      "description": "清单遵循的 PPP 版本；缺省视为 0.1"
+    },
+    "mirrors": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "pattern": "^https://",
+        "maxLength": 2048
+      },
+      "description": "同一清单的备用地址（GitHub raw 等）；主地址不可用时按顺序回退，必须 https"
+    },
+    "homepage": {
+      "type": "string",
+      "pattern": "^https://",
+      "maxLength": 2048,
+      "description": "来源主页（PPP v0.7.1 新增可选字段，§2.2 顶层 homepage）：绝对 https URL；仅用于导入预览展示来源，不得作为可信依据、不得参与身份 / 风险判定。非 https / 相对地址 / 非法 URL 由消费端忽略并记日志、不阻断解析（同 mirrors 口径）——本 schema 把它收紧为 ^https:// 只是发行侧 lint。"
+    },
+    "plugins": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/plugin" }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "peerId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "plugin": {
+      "type": "object",
+      "required": ["id", "name", "version", "url"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "L1 为 .js 模块，L0 为 .json 静态档；相对路径按清单最终 URL 解析"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": ["hpp", "ppp", "ppp-static"],
+          "default": "hpp",
+          "description": "档位/协议族：hpp（第三方 HPP 1.0 JS 模块，评级一律 NC-17）/ ppp（PPP 原生插件模式，架构沿用 HPP、加载路径与 hpp 相同，须声明 meta.mature，评级读 meta.mature）/ ppp-static（L0 静态档，评级读 peer.mature）"
+        },
+        "peerId": { "$ref": "#/$defs/peerId" },
+        "contentType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "vod",
+          "description": "开放短标签：vod / comic / live / ..."
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["safe", "gray", "forbidden"],
+          "description": "只能比 meta.mature 推导值更严格，禁止更宽松"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 50
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "timeout": {
+          "type": "object",
+          "properties": {
+            "detail": { "type": "integer", "minimum": 1000, "maximum": 60000 },
+            "media": { "type": "integer", "minimum": 1000, "maximum": 60000 }
+          },
+          "additionalProperties": false
+        },
+        "viewTtlSec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "PPP 扩展：允许 Runtime 缓存归一化视图的最长秒数"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
