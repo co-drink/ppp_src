@@ -137,12 +137,21 @@ for (const source of SOURCES) {
     if (counters.upstream > 6) throw new Error(`上游请求 ${counters.upstream} 次，超过 6 次预算`);
 
     const s = result.stats;
-    // 插件给不出 dailyNew 时，用上一份 items 做差分（estimate）
+    // 插件给不出 dailyNew 时，用上一份 items 做差分——**只有间隔 ≥20 小时才算「今日」**
+    // （两次运行挨得很近时，差值只是这十几分钟的新增，标成「今日 +N」就是编数）。
     let dailyNew = s.dailyNew ?? null;
-    let confidence = { ...s.confidence };
+    const confidence = { ...s.confidence };
     if (dailyNew === null) {
-      const prevItems = prevByUrl.get(source.publicUrl)?.items ?? null;
-      if (typeof s.items === 'number' && typeof prevItems === 'number' && s.items >= prevItems) {
+      const previous = prevByUrl.get(source.publicUrl);
+      const prevItems = previous?.items ?? null;
+      const prevAt = previous ? Date.parse(previous.capturedAt ?? previous.asOf ?? '') : NaN;
+      const gapHours = Number.isFinite(prevAt) ? (Date.now() - prevAt) / 3_600_000 : 0;
+      if (
+        gapHours >= 20 &&
+        typeof s.items === 'number' &&
+        typeof prevItems === 'number' &&
+        s.items >= prevItems
+      ) {
         dailyNew = s.items - prevItems;
         confidence.dailyNew = 'estimate';
       }
