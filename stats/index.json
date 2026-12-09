@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-09T12:40:25.771Z",
+  "generatedAt": "2026-12-09T12:41:15.177Z",
   "sources": [
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_bili_kn@main/manifest.json",
       "key": "bili_kn",
-      "asOf": "2026-12-09T12:40:25.762Z",
+      "asOf": "2026-12-09T12:41:15.171Z",
       "items": null,
       "episodes": null,
       "dailyNew": 150,
@@ -15,12 +15,12 @@
       "scope": "knowledge",
       "note": "日更=知识分区最近 24h 发布的视频数（newlist 按 pubdate 过滤，最多 3 页，本次翻到上限、为下界）；总量上游不提供（page.count 恒 0），为 null",
       "upstreamRequests": 3,
-      "capturedAt": "2026-12-09T12:40:25.762Z"
+      "capturedAt": "2026-12-09T12:41:15.171Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/91porna.json",
       "key": "91porna",
-      "asOf": "2026-12-09T12:40:25.401Z",
+      "asOf": "2026-12-09T12:41:13.877Z",
       "items": 1680,
       "episodes": null,
       "dailyNew": null,
@@ -31,13 +31,13 @@
       "scope": "ai",
       "note": "总量=AI 短剧页「共 N 部」直读；短视频区不计入、日更不统计（列表卡片无日期字段），故 dailyNew 为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-09T12:40:25.401Z"
+      "capturedAt": "2026-12-09T12:41:13.877Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/bilibili.json",
       "key": "bilibili",
-      "asOf": "2026-12-09T12:40:23.169Z",
-      "items": 5793209,
+      "asOf": "2026-12-09T12:41:12.431Z",
+      "items": 5793086,
       "episodes": null,
       "dailyNew": null,
       "dailyNewEpisodes": null,
@@ -47,7 +47,7 @@
       "scope": "all",
       "note": "总量=全站投稿计数（newlist 的 page.count）；日更为两次计数快照的增量外推（estimate），首次运行或间隔不足 20 小时为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-09T12:40:23.321Z"
+      "capturedAt": "2026-12-09T12:41:12.908Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/pornhub.json",
@@ -63,7 +63,9 @@
       "scope": "asian",
       "note": "日更=最近 24h 内发布的视频数（webmasters/search 按 publish_date 过滤，最多翻 3 页）；总量上游不提供，为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-09T12:40:24.809Z"
+      "capturedAt": "2026-12-09T12:40:24.809Z",
+      "stale": true,
+      "failedAt": "2026-12-09T12:41:13.796Z"
     }
   ]
 }
