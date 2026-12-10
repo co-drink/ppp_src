@@ -26,7 +26,10 @@
     }
   ],
   "mirrors": [
-    "https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json"
+    "https://ghfast.top/https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json",
+    "https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json",
+    "https://fastly.jsdelivr.net/gh/co-drink/ppp_src@main/lv0/fanmingming/dist/tv.json",
+    "https://gcore.jsdelivr.net/gh/co-drink/ppp_src@main/lv0/fanmingming/dist/tv.json"
   ],
   "items": [
     {
@@ -2901,5 +2904,5 @@
     }
   ],
   "next": null,
-  "generatedAt": "2026-12-06T21:59:56.096Z"
+  "generatedAt": "2026-12-10T14:32:15.697Z"
 }

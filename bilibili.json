@@ -5,7 +5,10 @@
     "mature": false
   },
   "mirrors": [
-    "https://raw.githubusercontent.com/co-drink/ppp_src/main/bilibili.json"
+    "https://ghfast.top/https://raw.githubusercontent.com/co-drink/ppp_src/main/bilibili.json",
+    "https://raw.githubusercontent.com/co-drink/ppp_src/main/bilibili.json",
+    "https://fastly.jsdelivr.net/gh/co-drink/ppp_src@main/bilibili.json",
+    "https://gcore.jsdelivr.net/gh/co-drink/ppp_src@main/bilibili.json"
   ],
   "plugins": [
     {

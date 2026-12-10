@@ -12,7 +12,13 @@ export const PEER_NAME = 'fanmingming 直播源（IPv6）';
  * 分发镜像：主地址是 jsDelivr（清单/深链只用主地址），raw 仅作回退。
  * 同一份文档的等价内容；绝对 https URL，≤4 条（PPP schema 约束）。
  */
-export const MIRRORS = ['https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json'];
+export const MIRRORS = [
+  // 文档级备用域名（等价副本，绝对 https）：必须能服务**同一条路径**，否则导入期按 m=/mirrors 回退时会 404。
+  'https://ghfast.top/https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json',
+  'https://raw.githubusercontent.com/co-drink/ppp_src/main/lv0/fanmingming/dist/tv.json',
+  'https://fastly.jsdelivr.net/gh/co-drink/ppp_src@main/lv0/fanmingming/dist/tv.json',
+  'https://gcore.jsdelivr.net/gh/co-drink/ppp_src@main/lv0/fanmingming/dist/tv.json',
+];
 
 const HTTP_URL_RE = /^https?:\/\/\S+$/i;
 const IPV6_LITERAL_RE = /^https?:\/\/\[/i;

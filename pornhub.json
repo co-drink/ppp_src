@@ -5,7 +5,10 @@
     "mature": true
   },
   "mirrors": [
-    "https://raw.githubusercontent.com/co-drink/ppp_src/main/pornhub.json"
+    "https://ghfast.top/https://raw.githubusercontent.com/co-drink/ppp_src/main/pornhub.json",
+    "https://raw.githubusercontent.com/co-drink/ppp_src/main/pornhub.json",
+    "https://fastly.jsdelivr.net/gh/co-drink/ppp_src@main/pornhub.json",
+    "https://gcore.jsdelivr.net/gh/co-drink/ppp_src@main/pornhub.json"
   ],
   "plugins": [
     {
