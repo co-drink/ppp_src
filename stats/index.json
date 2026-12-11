@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-10T20:18:07.354Z",
+  "generatedAt": "2026-12-11T20:16:53.317Z",
   "sources": [
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_bili_kn@main/manifest.json",
       "key": "bili_kn",
-      "asOf": "2026-12-10T20:18:07.346Z",
+      "asOf": "2026-12-11T20:16:53.309Z",
       "items": null,
       "episodes": null,
       "dailyNew": 150,
@@ -15,15 +15,15 @@
       "scope": "knowledge",
       "note": "日更=知识分区最近 24h 发布的视频数（newlist 按 pubdate 过滤，最多 3 页，本次翻到上限、为下界）；总量上游不提供（page.count 恒 0），为 null",
       "upstreamRequests": 3,
-      "capturedAt": "2026-12-10T20:18:07.346Z"
+      "capturedAt": "2026-12-11T20:16:53.309Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/91porna.json",
       "key": "91porna",
-      "asOf": "2026-12-10T20:18:06.163Z",
-      "items": 1699,
+      "asOf": "2026-12-11T20:16:52.358Z",
+      "items": 1724,
       "episodes": null,
-      "dailyNew": 0,
+      "dailyNew": 25,
       "dailyNewEpisodes": null,
       "confidence": {
         "items": "exact",
@@ -32,13 +32,13 @@
       "scope": "ai",
       "note": "总量=AI 短剧页「共 N 部」直读；短视频区不计入、日更不统计（列表卡片无日期字段），故 dailyNew 为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-10T20:18:06.163Z"
+      "capturedAt": "2026-12-11T20:16:52.359Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/bilibili.json",
       "key": "bilibili",
-      "asOf": "2026-12-10T20:18:03.468Z",
-      "items": 5709871,
+      "asOf": "2026-12-11T20:16:49.755Z",
+      "items": 5619131,
       "episodes": null,
       "dailyNew": null,
       "dailyNewEpisodes": null,
@@ -48,15 +48,15 @@
       "scope": "all",
       "note": "总量=全站投稿计数（newlist 的 page.count）；日更为两次计数快照的增量外推（estimate），首次运行或间隔不足 20 小时为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-10T20:18:04.091Z"
+      "capturedAt": "2026-12-11T20:16:50.301Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/pornhub.json",
       "key": "pornhub",
-      "asOf": "2026-12-10T20:18:05.989Z",
+      "asOf": "2026-12-11T20:16:52.166Z",
       "items": null,
       "episodes": null,
-      "dailyNew": 5,
+      "dailyNew": 3,
       "dailyNewEpisodes": null,
       "confidence": {
         "dailyNew": "exact"
@@ -64,7 +64,7 @@
       "scope": "asian",
       "note": "日更=最近 24h 内发布的视频数（webmasters/search 按 publish_date 过滤，最多翻 3 页）；总量上游不提供，为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-10T20:18:05.989Z"
+      "capturedAt": "2026-12-11T20:16:52.166Z"
     }
   ]
 }
