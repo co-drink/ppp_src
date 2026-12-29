@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-27T22:45:13.377Z",
+  "generatedAt": "2026-12-29T02:08:09.401Z",
   "sources": [
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_bili_kn@main/manifest.json",
       "key": "bili_kn",
-      "asOf": "2026-12-27T22:45:13.369Z",
+      "asOf": "2026-12-29T02:08:09.393Z",
       "items": null,
       "episodes": null,
       "dailyNew": 150,
@@ -15,15 +15,15 @@
       "scope": "knowledge",
       "note": "日更=知识分区最近 24h 发布的视频数（newlist 按 pubdate 过滤，最多 3 页，本次翻到上限、为下界）；总量上游不提供（page.count 恒 0），为 null",
       "upstreamRequests": 3,
-      "capturedAt": "2026-12-27T22:45:13.369Z"
+      "capturedAt": "2026-12-29T02:08:09.394Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/91porna.json",
       "key": "91porna",
-      "asOf": "2026-12-27T22:45:12.254Z",
-      "items": 1933,
+      "asOf": "2026-12-29T02:08:08.522Z",
+      "items": 1958,
       "episodes": null,
-      "dailyNew": 0,
+      "dailyNew": 25,
       "dailyNewEpisodes": null,
       "confidence": {
         "items": "exact",
@@ -32,15 +32,15 @@
       "scope": "ai",
       "note": "总量=AI 短剧页「共 N 部」直读；短视频区不计入、日更不统计（列表卡片无日期字段），故 dailyNew 为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-27T22:45:12.254Z"
+      "capturedAt": "2026-12-29T02:08:08.522Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/bilibili.json",
       "key": "bilibili",
-      "asOf": "2026-12-27T22:45:07.114Z",
-      "items": 5930598,
+      "asOf": "2026-12-29T02:08:04.309Z",
+      "items": 6008137,
       "episodes": null,
-      "dailyNew": 104104,
+      "dailyNew": 77539,
       "dailyNewEpisodes": null,
       "confidence": {
         "items": "exact",
@@ -49,15 +49,15 @@
       "scope": "all",
       "note": "总量=全站投稿计数（newlist 的 page.count）；日更为两次计数快照的增量外推（estimate），首次运行或间隔不足 20 小时为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-27T22:45:07.612Z"
+      "capturedAt": "2026-12-29T02:08:04.856Z"
     },
     {
       "url": "https://cdn.jsdelivr.net/gh/co-drink/ppp_src@main/pornhub.json",
       "key": "pornhub",
-      "asOf": "2026-12-27T22:45:12.092Z",
+      "asOf": "2026-12-29T02:08:08.399Z",
       "items": null,
       "episodes": null,
-      "dailyNew": 9,
+      "dailyNew": 8,
       "dailyNewEpisodes": null,
       "confidence": {
         "dailyNew": "exact"
@@ -65,7 +65,7 @@
       "scope": "asian",
       "note": "日更=最近 24h 内发布的视频数（webmasters/search 按 publish_date 过滤，最多翻 3 页）；总量上游不提供，为 null",
       "upstreamRequests": 1,
-      "capturedAt": "2026-12-27T22:45:12.092Z"
+      "capturedAt": "2026-12-29T02:08:08.399Z"
     }
   ]
 }
